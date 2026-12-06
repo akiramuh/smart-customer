@@ -90,18 +90,6 @@ KEYPOINT_NOSE = 0
 KEYPOINT_LEFT_SHOULDER = 5
 KEYPOINT_RIGHT_SHOULDER = 6
 
-# Head cluster (eyes, ears, nose) plus both shoulders; the skeleton drawn in preview mode.
-HEAD_KEYPOINTS = (
-    KEYPOINT_NOSE,
-    KEYPOINT_LEFT_EYE,
-    KEYPOINT_RIGHT_EYE,
-    KEYPOINT_LEFT_EAR,
-    KEYPOINT_RIGHT_EAR,
-)
-SKELETON_KEYPOINTS = HEAD_KEYPOINTS + (KEYPOINT_LEFT_SHOULDER, KEYPOINT_RIGHT_SHOULDER)
-POSE_SKELETON_COLOR = (50, 210, 90)
-
-
 def local_date_key() -> str:
     return datetime.now().astimezone().date().isoformat()
 
@@ -325,55 +313,6 @@ def open_camera(index: int):
     return cv2.VideoCapture(index)
 
 
-def draw_head_and_shoulders(frame, keypoints_xy: list[tuple[float, float]], confidence: list[float]):
-    """Draw a head-to-shoulder line and a crossbar between both shoulders.
-
-    ``keypoints_xy`` and ``confidence`` are the per-person keypoints of a single tracked
-    detection, ordered as the model emitted them. Low-confidence points are skipped so a
-    partially detected head does not draw stray lines.
-    """
-    threshold = 0.5
-    points: dict[int, tuple[int, int]] = {}
-    for index in SKELETON_KEYPOINTS:
-        if index >= len(keypoints_xy):
-            continue
-        # An empty confidence list means keypoints.conf was unavailable; trust the points.
-        if confidence and confidence[index] < threshold:
-            continue
-        x, y = keypoints_xy[index]
-        points[index] = (int(x), int(y))
-
-    left_shoulder = points.get(KEYPOINT_LEFT_SHOULDER)
-    right_shoulder = points.get(KEYPOINT_RIGHT_SHOULDER)
-    head_points = [points[index] for index in HEAD_KEYPOINTS if index in points]
-    head_center = None
-    if head_points:
-        head_center = (
-            sum(point[0] for point in head_points) // len(head_points),
-            sum(point[1] for point in head_points) // len(head_points),
-        )
-
-    if left_shoulder is not None and right_shoulder is not None:
-        shoulder_center = (
-            (left_shoulder[0] + right_shoulder[0]) // 2,
-            (left_shoulder[1] + right_shoulder[1]) // 2,
-        )
-        cv2.line(
-            frame, left_shoulder, right_shoulder,
-            POSE_SKELETON_COLOR, 2, cv2.LINE_AA,
-        )
-        if head_center is not None:
-            cv2.line(
-                frame, head_center, shoulder_center,
-                POSE_SKELETON_COLOR, 2, cv2.LINE_AA,
-            )
-
-    # Show only the three representative points, not every face keypoint.
-    for point in (head_center, left_shoulder, right_shoulder):
-        if point is not None:
-            cv2.circle(frame, point, 5, POSE_SKELETON_COLOR, -1, cv2.LINE_AA)
-
-
 def count_anchor_y(keypoints_xy: list[tuple[float, float]], confidence: list[float] | None) -> int | None:
     """Return the vertical anchor used for crossing checks.
 
@@ -556,7 +495,6 @@ def main() -> None:
                             # required shoulder support, we leave the previous state unchanged.
                             previous_centers.setdefault(track_id, center_y)
                             if args.preview:
-                                draw_head_and_shoulders(frame, pose_xy, pose_conf)
                                 cv2.rectangle(frame, (x1, y1), (x2, y2), (50, 210, 90), 2)
                                 cv2.circle(frame, (center_x, center_y), 4, (50, 210, 90), -1)
                                 cv2.putText(
@@ -588,9 +526,6 @@ def main() -> None:
                     previous_centers[track_id] = count_y
 
                     if args.preview:
-                        if pose is not None:
-                            pose_xy, pose_conf = pose
-                            draw_head_and_shoulders(frame, pose_xy, pose_conf)
                         cv2.rectangle(frame, (x1, y1), (x2, y2), (50, 210, 90), 2)
                         cv2.circle(frame, (center_x, count_y), 4, (50, 210, 90), -1)
                         cv2.putText(
