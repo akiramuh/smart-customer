@@ -225,10 +225,10 @@ class CommandReader:
         return None
 
     @staticmethod
-    def camera_enabled(data: dict[str, Any]) -> bool:
-        """Default to enabled for existing installations without this field."""
+    def camera_enabled(data: dict[str, Any]) -> bool | None:
+        """Return the requested state, or None when the field is absent."""
         value = data.get("cameraEnabled")
-        return value if isinstance(value, bool) else True
+        return value if isinstance(value, bool) else None
 
     def fetch(self) -> dict[str, Any]:
         """Return the current command document as a plain dict (empty when absent).""
@@ -381,7 +381,8 @@ def main() -> None:
         max_capacity=max_capacity,
         alert_threshold=alert_threshold,
     )
-    camera_enabled = CommandReader.camera_enabled(existing_command)
+    initial_camera_command = CommandReader.camera_enabled(existing_command)
+    camera_enabled = initial_camera_command if initial_camera_command is not None else True
     publisher.max_capacity = max_capacity
 
     script_dir = Path(__file__).resolve().parent
@@ -449,7 +450,7 @@ def main() -> None:
                     count_changed = True
 
                 requested_camera_enabled = CommandReader.camera_enabled(command_data)
-                if requested_camera_enabled != camera_enabled:
+                if requested_camera_enabled is not None and requested_camera_enabled != camera_enabled:
                     camera_enabled = requested_camera_enabled
                     print(
                         "Camera command received: "
@@ -481,7 +482,10 @@ def main() -> None:
                 camera_online = False
 
                 if args.preview:
-                    cv2.destroyWindow("Smart Customer - Debug Preview")
+                    try:
+                        cv2.destroyWindow("Smart Customer - Debug Preview")
+                    except cv2.error:
+                        pass
                     key = cv2.waitKey(1) & 0xFF
                     if key in (ord("q"), 27):
                         break
