@@ -2,9 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smart_customer_flutter/models/customer_stats.dart';
+import 'package:smart_customer_flutter/models/visitor_command.dart';
 import 'package:smart_customer_flutter/screens/settings_page.dart';
 
 void main() {
+
+  group('VisitorCommand camera control', () {
+    test('cameraEnabled remains unset for existing command documents', () {
+      final command = VisitorCommand.fromMap({
+        'maxCapacity': 40,
+        'alertThreshold': 5,
+      });
+
+      expect(command.cameraEnabled, isNull);
+    });
+
+    test('parses a camera OFF command', () {
+      final command = VisitorCommand.fromMap({
+        'cameraEnabled': false,
+      });
+
+      expect(command.cameraEnabled, isFalse);
+      expect(command.copyWith(cameraEnabled: true).cameraEnabled, isTrue);
+    });
+  });
+
   group('CustomerStats', () {
     test('densityStatus sesuai jumlah pengunjung', () {
       CustomerStats s(int n) =>
