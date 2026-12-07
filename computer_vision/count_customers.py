@@ -382,7 +382,11 @@ def main() -> None:
         alert_threshold=alert_threshold,
     )
     initial_camera_command = CommandReader.camera_enabled(existing_command)
-    camera_enabled = initial_camera_command if initial_camera_command is not None else True
+    camera_enabled = (
+        initial_camera_command
+        if initial_camera_command is not None
+        else command_reader.last_read_error is None
+    )
     publisher.max_capacity = max_capacity
 
     script_dir = Path(__file__).resolve().parent
@@ -530,7 +534,10 @@ def main() -> None:
                         print(f"Firestore offline heartbeat failed: {exc}", file=sys.stderr)
                         last_publish = now
                 if args.preview:
-                    cv2.destroyWindow("Smart Customer - Debug Preview")
+                    try:
+                        cv2.destroyWindow("Smart Customer - Debug Preview")
+                    except cv2.error:
+                        pass
                     key = cv2.waitKey(1) & 0xFF
                     if key in (ord("q"), 27):
                         break
