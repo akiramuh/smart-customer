@@ -207,6 +207,17 @@ Menyimpan state penghitung yang digunakan program Python untuk memulihkan hitung
 
 Desain ini mengasumsikan **satu proses Computer Vision aktif per `cameraId`**. Jangan menjalankan dua proses dengan `--camera-id` yang sama karena keduanya dapat saling menimpa data. Beberapa kamera memerlukan strategi agregasi sebelum angka dapat dianggap sebagai total satu toko.
 
+## Kontrol kamera dari aplikasi mobile
+
+Pada layar mobile (lebar kurang dari 600 logical pixel), Dashboard menampilkan kartu **Kontrol Kamera**. Switch mengirim perintah ke dokumen `visitor_commands/minimarket-main`, bukan menulis langsung ke koleksi statistik.
+
+- Field `cameraEnabled: false` meminta proses Python melepas webcam dan menghentikan deteksi sementara.
+- Field `cameraEnabled: true` meminta proses Python membuka kembali webcam. Jika perangkat belum tersedia, proses mencoba kembali setiap 3 detik.
+- Proses Python harus tetap berjalan agar dapat membaca perintah. Jika program dihentikan dengan `Ctrl+C`, perangkat mobile tidak dapat menyalakan kamera dari jarak jauh.
+- Perintah dibaca setiap 1 detik. Status kamera aktual tetap dilaporkan melalui `sensorOnline` pada `visitor_activity/current_{cameraId}`.
+- Hanya role `admin` dan `operator` yang dapat mengubah status kamera; role `viewer` hanya dapat melihatnya. Aturan ini ditegakkan oleh Firestore Rules, bukan hanya oleh tampilan switch.
+- Instalasi lama yang belum memiliki field `cameraEnabled` tetap dianggap aktif secara default. Jika proses Python gagal membaca perintah saat startup, kamera tidak dibuka sampai pembacaan perintah berhasil.
+
 ## Pemeriksaan dan build
 
 Dari root proyek Flutter:
