@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../models/customer_stats.dart';
+import '../models/visitor_command.dart';
+import '../services/command_service.dart';
 import '../services/realtime_service.dart';
 import '../widgets/customer_chart.dart';
 import '../widgets/stat_card.dart';
@@ -321,6 +325,14 @@ class _DashboardContentState extends State<_DashboardContent> {
               ],
             ),
           ),
+          if (MediaQuery.sizeOf(context).width < 600) ...[
+            const SizedBox(height: 16),
+            _CameraControlCard(
+              actualCameraOnline: sensorActive,
+              dataFromCache: stats.fromCache,
+              dataIsStale: stale,
+            ),
+          ],
           const SizedBox(height: 16),
           Row(
             children: [
@@ -432,6 +444,290 @@ class _DashboardContentState extends State<_DashboardContent> {
           const SizedBox(height: 20),
         ],
       ),
+    );
+  }
+}
+
+
+/// Kontrol kamera hanya ditampilkan pada layout mobile.
+/// Perintah dikirim ke Firestore lalu dieksekusi proses Python di komputer.
+class _CameraControlCard extends StatefulWidget {
+  const _CameraControlCard({
+    required this.actualCameraOnline,
+    required this.dataFromCache,
+    required this.dataIsStale,
+  });
+
+  final bool actualCameraOnline;
+  final bool dataFromCache;
+  final bool dataIsStale;
+
+  @override
+  State<_CameraControlCard> createState() => _CameraControlCardState();
+}
+
+class _CameraControlCardState extends State<_CameraControlCard> {
+  late final Future<String?> _roleFuture;
+  late final Stream<VisitorCommand?> _commandStream;
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _roleFuture = _loadRole();
+    _commandStream = CommandService().watchCommand(
+      CommandService.defaultCameraId,
+    );
+  }
+
+  Future<String?> _loadRole() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return null;
+
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      final role = snapshot.data()?['role'];
+      return role is String ? role : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _changeCamera(bool enabled) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(enabled ? 'Aktifkan kamera?' : 'Matikan kamera?'),
+        content: Text(
+          enabled
+              ? 'Komputer akan membuka kembali webcam dan melanjutkan deteksi pengunjung.'
+              : 'Webcam akan dilepas dan proses deteksi pengunjung dihentikan sementara. '
+                  'Program Computer Vision di komputer tetap berjalan untuk menerima perintah berikutnya.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: enabled
+                  ? const Color(0xFF175CD3)
+                  : const Color(0xFFB42318),
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(enabled ? 'Aktifkan' : 'Matikan'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _sending = true);
+    try {
+      await CommandService().setCameraEnabled(
+        CommandService.defaultCameraId,
+        enabled,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            enabled
+                ? 'Perintah mengaktifkan kamera dikirim. Menunggu komputer...'
+                : 'Perintah mematikan kamera dikirim. Menunggu komputer...',
+          ),
+        ),
+      );
+    } on FirebaseException catch (exception) {
+      if (!mounted) return;
+      final message = exception.code == 'permission-denied'
+          ? 'Akun ini hanya memiliki izin melihat status kamera.'
+          : 'Perintah kamera gagal dikirim: ' +
+              (exception.message ?? exception.code);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    } catch (exception) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Perintah kamera gagal dikirim: $exception')),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<VisitorCommand?>(
+      stream: _commandStream,
+      builder: (context, commandSnapshot) {
+        final command = commandSnapshot.data;
+        final requestedEnabled = command?.cameraEnabled ?? true;
+
+        return FutureBuilder<String?>(
+          future: _roleFuture,
+          builder: (context, roleSnapshot) {
+            final role = roleSnapshot.data;
+            final canControl = role == 'admin' || role == 'operator';
+            final roleLoading =
+                roleSnapshot.connectionState == ConnectionState.waiting;
+
+            final actualEnabled =
+                widget.actualCameraOnline && !widget.dataFromCache;
+            final hasFreshState =
+                !widget.dataIsStale && !widget.dataFromCache;
+            final isSettled =
+                hasFreshState && requestedEnabled == actualEnabled;
+
+            String statusText;
+            Color statusColor;
+            if (!hasFreshState) {
+              statusText = requestedEnabled
+                  ? 'Menunggu komputer terhubung'
+                  : 'Menunggu komputer mengonfirmasi';
+              statusColor = const Color(0xFFB54708);
+            } else if (isSettled && requestedEnabled) {
+              statusText = 'Kamera aktif';
+              statusColor = const Color(0xFF15803D);
+            } else if (isSettled && !requestedEnabled) {
+              statusText = 'Kamera dimatikan';
+              statusColor = const Color(0xFF667085);
+            } else if (requestedEnabled) {
+              statusText = 'Mengaktifkan kamera...';
+              statusColor = const Color(0xFFB54708);
+            } else {
+              statusText = 'Mematikan kamera...';
+              statusColor = const Color(0xFFB54708);
+            }
+
+            final controlDisabled = roleLoading ||
+                !canControl ||
+                _sending ||
+                commandSnapshot.hasError;
+
+            return Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: const Color(0xFFE7ECF3)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEEF4FF),
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: const Icon(
+                          Icons.videocam_rounded,
+                          color: Color(0xFF175CD3),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Kontrol Kamera',
+                              style: TextStyle(
+                                color: Color(0xFF152033),
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            SizedBox(height: 3),
+                            Text(
+                              'Kendali webcam dari perangkat mobile',
+                              style: TextStyle(
+                                color: Color(0xFF657184),
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_sending)
+                        const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      else
+                        Switch.adaptive(
+                          value: requestedEnabled,
+                          onChanged: controlDisabled
+                              ? null
+                              : _changeCamera,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.circle,
+                          size: 9,
+                          color: statusColor,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            statusText,
+                            style: TextStyle(
+                              color: statusColor,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    commandSnapshot.hasError
+                        ? 'Status perintah tidak dapat dibaca. Periksa koneksi dan izin Firestore.'
+                        : roleLoading
+                            ? 'Memeriksa hak akses akun...'
+                            : canControl
+                                ? 'Saat kamera dimatikan, komputer tetap menjalankan layanan agar dapat menerima perintah untuk mengaktifkannya kembali.'
+                                : 'Akun viewer hanya dapat melihat status kamera. Hubungi administrator atau operator untuk mengubahnya.',
+                    style: const TextStyle(
+                      color: Color(0xFF667085),
+                      fontSize: 12,
+                      height: 1.45,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

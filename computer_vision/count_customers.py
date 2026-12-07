@@ -207,6 +207,7 @@ class CommandReader:
       maxCapacity     -> store capacity shown on the dashboard
       alertThreshold  -> occupancy at which an FCM crowd alert is sent
       resetOccupancyAt-> epoch milliseconds of the latest manual reset request
+      cameraEnabled   -> whether the webcam should be opened by this process
     """
 
     def __init__(self, db: Any, camera_id: str):
@@ -223,6 +224,12 @@ class CommandReader:
         if isinstance(value, (int, float)):
             return int(value)
         return None
+
+    @staticmethod
+    def camera_enabled(data: dict[str, Any]) -> bool | None:
+        """Return the requested state, or None when the field is absent."""
+        value = data.get("cameraEnabled")
+        return value if isinstance(value, bool) else None
 
     def fetch(self) -> dict[str, Any]:
         """Return the current command document as a plain dict (empty when absent)."""
@@ -363,12 +370,10 @@ def main() -> None:
     publisher = FirestorePublisher(db, args.camera_id.strip(), args.max_capacity, args.snapshot_seconds)
     entries, exits, current_inside, active_date = publisher.load_state()
 
-    # Perintah dari aplikasi Flutter (visitor_commands/{cameraId}).
+    # Commands from Flutter are read from visitor_commands/{cameraId}.
     command_reader = CommandReader(db, args.camera_id.strip())
     max_capacity = args.max_capacity
     alert_threshold = args.alert_threshold
-    # Seed the applied-reset marker so a reset issued while the producer was
-    # offline is not replayed on startup; only resets newer than this are applied.
     existing_command = command_reader.fetch()
     seeded_reset = CommandReader._to_int(existing_command.get("resetOccupancyAt")) or 0
     command_reader.last_reset_key = seeded_reset
@@ -376,6 +381,12 @@ def main() -> None:
         existing_command,
         max_capacity=max_capacity,
         alert_threshold=alert_threshold,
+    )
+    initial_camera_command = CommandReader.camera_enabled(existing_command)
+    camera_enabled = (
+        initial_camera_command
+        if initial_camera_command is not None
+        else command_reader.last_read_error is None
     )
     publisher.max_capacity = max_capacity
 
@@ -385,63 +396,177 @@ def main() -> None:
     print(f"Loading YOLO pose model: {model_source}")
     model = YOLO(model_source)
 
-    camera = open_camera(args.camera)
-    if not camera.isOpened():
-        camera.release()
-        try:
-            publisher.publish(entries, exits, current_inside, sensor_online=False, force_snapshot=True)
-        except Exception as exc:  # noqa: BLE001 - show the Firestore failure before exiting.
-            print(f"Could not publish offline state: {exc}", file=sys.stderr)
-        raise SystemExit(
-            f"Could not open camera index {args.camera}. Close other camera apps or try --camera 1."
-        )
-
+    # Keep this process alive while the camera is disabled. It must continue
+    # polling Firestore so the mobile app can turn the camera on again.
+    camera = None
+    camera_online = False
+    last_camera_attempt = 0.0
+    last_command_poll = 0.0
     previous_centers: dict[int, int] = {}
-    # Only alert on an observed crossing from below the threshold to at/above it.
-    # If the script starts with occupancy already above the threshold, it will not
-    # send a duplicate alert until occupancy falls below and crosses again.
+
     alert_pending = False
     last_alert_attempt = 0.0
-    print("Customer counting and Firestore publishing started.")
+    last_publish = 0.0
+    count_changed = False
+
+    print("Customer counting service started.")
     print(f"Crowd alert threshold: {alert_threshold} people; FCM topic: {FCM_ALERT_TOPIC}")
+    print(f"Camera initial state requested by app: {'ON' if camera_enabled else 'OFF'}")
     if args.preview:
         print("Preview/debug mode enabled. Press Q or Esc to stop.")
     else:
         print("Headless operational mode: no video window or bounding boxes will be displayed.")
     print("Stop with Ctrl+C in this terminal.")
 
-    last_publish = 0.0
-    count_changed = False
     try:
-        # Publish an initial healthy heartbeat once the camera has opened.
-        publisher.publish(entries, exits, current_inside, sensor_online=True, force_snapshot=True)
+        # Publish an initial offline state; it becomes online only after the
+        # camera is successfully opened below.
+        publisher.publish(
+            entries, exits, current_inside,
+            sensor_online=False,
+            force_snapshot=False,
+        )
         last_publish = time.monotonic()
 
         while True:
-            # Poll commands issued by the Flutter app (capacity, alert threshold,
-            # manual occupancy reset) and apply them to the in-RAM state.
-            command_data = command_reader.fetch()
-            new_capacity, new_threshold, reset_requested = command_reader.apply(
-                command_data,
-                max_capacity=max_capacity,
-                alert_threshold=alert_threshold,
-            )
-            if new_capacity != max_capacity:
-                max_capacity = new_capacity
-                publisher.max_capacity = max_capacity
-                count_changed = True
-            if new_threshold != alert_threshold:
-                alert_threshold = new_threshold
-                count_changed = True
-            if reset_requested:
-                current_inside = 0
+            now = time.monotonic()
+
+            # Poll once per second rather than making a Firestore read for every
+            # video frame. This is responsive enough for a remote camera switch.
+            if now - last_command_poll >= 1.0:
+                command_data = command_reader.fetch()
+                last_command_poll = now
+
+                new_capacity, new_threshold, reset_requested = command_reader.apply(
+                    command_data,
+                    max_capacity=max_capacity,
+                    alert_threshold=alert_threshold,
+                )
+                if new_capacity != max_capacity:
+                    max_capacity = new_capacity
+                    publisher.max_capacity = max_capacity
+                    count_changed = True
+                if new_threshold != alert_threshold:
+                    alert_threshold = new_threshold
+                    count_changed = True
+                if reset_requested:
+                    current_inside = 0
+                    alert_pending = False
+                    count_changed = True
+
+                requested_camera_enabled = CommandReader.camera_enabled(command_data)
+                if requested_camera_enabled is None and command_reader.last_read_error is None:
+                    # A successful read with no setting means a legacy/default ON installation.
+                    requested_camera_enabled = True
+                if requested_camera_enabled is not None and requested_camera_enabled != camera_enabled:
+                    camera_enabled = requested_camera_enabled
+                    print(
+                        "Camera command received: "
+                        f"{'ON' if camera_enabled else 'OFF'}"
+                    )
+
+            # OFF: release the webcam hardware, clear tracker state, and keep
+            # the Python process polling so it can receive a future ON command.
+            if not camera_enabled:
+                if camera is not None:
+                    camera.release()
+                    camera = None
+                    print("Camera released by remote command.")
+                previous_centers.clear()
                 alert_pending = False
-                count_changed = True
+
+                if camera_online or count_changed or now - last_publish >= args.publish_seconds:
+                    try:
+                        publisher.publish(
+                            entries, exits, current_inside,
+                            sensor_online=False,
+                            force_snapshot=camera_online,
+                        )
+                        last_publish = now
+                        count_changed = False
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"Firestore publish failed while camera is off: {exc}", file=sys.stderr)
+                        last_publish = now
+                camera_online = False
+
+                if args.preview:
+                    try:
+                        cv2.destroyWindow("Smart Customer - Debug Preview")
+                    except cv2.error:
+                        pass
+                    key = cv2.waitKey(1) & 0xFF
+                    if key in (ord("q"), 27):
+                        break
+                time.sleep(0.25)
+                continue
+
+            # ON: reopen the webcam. Retry periodically if the device is busy
+            # or unavailable instead of terminating the whole service.
+            if camera is None and now - last_camera_attempt >= 3.0:
+                last_camera_attempt = now
+                candidate = open_camera(args.camera)
+                if candidate.isOpened():
+                    camera = candidate
+                    camera_online = True
+                    previous_centers.clear()
+                    print("Camera opened; Computer Vision is active.")
+                    try:
+                        publisher.publish(
+                            entries, exits, current_inside,
+                            sensor_online=True,
+                            force_snapshot=True,
+                        )
+                        last_publish = time.monotonic()
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"Firestore publish failed after camera opened: {exc}", file=sys.stderr)
+                else:
+                    candidate.release()
+                    print(
+                        f"Camera index {args.camera} is unavailable; retrying in 3 seconds.",
+                        file=sys.stderr,
+                    )
+
+            if camera is None:
+                if now - last_publish >= args.publish_seconds:
+                    try:
+                        publisher.publish(
+                            entries, exits, current_inside,
+                            sensor_online=False,
+                        )
+                        last_publish = now
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"Firestore offline heartbeat failed: {exc}", file=sys.stderr)
+                        last_publish = now
+                if args.preview:
+                    try:
+                        cv2.destroyWindow("Smart Customer - Debug Preview")
+                    except cv2.error:
+                        pass
+                    key = cv2.waitKey(1) & 0xFF
+                    if key in (ord("q"), 27):
+                        break
+                time.sleep(0.25)
+                continue
 
             ok, frame = camera.read()
             if not ok:
-                print("Could not read a frame from the camera; stopping.", file=sys.stderr)
-                break
+                print("Could not read a frame from the camera; releasing and retrying.", file=sys.stderr)
+                camera.release()
+                camera = None
+                camera_online = False
+                previous_centers.clear()
+                alert_pending = False
+                try:
+                    publisher.publish(
+                        entries, exits, current_inside,
+                        sensor_online=False,
+                        force_snapshot=True,
+                    )
+                    last_publish = time.monotonic()
+                except Exception as exc:  # noqa: BLE001
+                    print(f"Could not publish camera read failure: {exc}", file=sys.stderr)
+                time.sleep(0.25)
+                continue
 
             height, width = frame.shape[:2]
             line_y = int(height * args.line_ratio)
@@ -465,8 +590,6 @@ def main() -> None:
             if boxes is not None and boxes.id is not None:
                 xyxy = boxes.xyxy.cpu().tolist()
                 track_ids = boxes.id.int().cpu().tolist()
-                # Ultralytics emits keypoints in the same row order as boxes, so poses are
-                # matched by index rather than by a track id (Keypoints has no `id` field).
                 poses_by_id: dict[int, tuple[list[tuple[float, float]], list[float]]] = {}
                 if keypoints is not None and len(keypoints) == len(track_ids):
                     poses_xy = keypoints.xy.cpu().tolist()
@@ -491,8 +614,6 @@ def main() -> None:
                         pose_xy, pose_conf = pose
                         count_y = count_anchor_y(pose_xy, pose_conf)
                         if count_y is None:
-                            # Only count a crossing when the pose anchor is reliable. Without the
-                            # required shoulder support, we leave the previous state unchanged.
                             previous_centers.setdefault(track_id, center_y)
                             if args.preview:
                                 cv2.rectangle(frame, (x1, y1), (x2, y2), (50, 210, 90), 2)
@@ -550,11 +671,12 @@ def main() -> None:
                         f"FCM crowd alert sent to topic '{FCM_ALERT_TOPIC}': {message_id}"
                     )
                     alert_pending = False
-                except Exception as exc:  # noqa: BLE001 - retry after a short delay.
+                except Exception as exc:  # noqa: BLE001
                     print(
                         f"FCM alert send failed; will retry: {exc}",
                         file=sys.stderr,
                     )
+
             today = local_date_key()
             if today != active_date:
                 active_date = today
@@ -564,12 +686,14 @@ def main() -> None:
 
             if count_changed or now - last_publish >= args.publish_seconds:
                 try:
-                    publisher.publish(entries, exits, current_inside, sensor_online=True)
+                    publisher.publish(
+                        entries, exits, current_inside,
+                        sensor_online=True,
+                    )
                     last_publish = now
                     count_changed = False
-                except Exception as exc:  # noqa: BLE001 - retry on the next heartbeat.
+                except Exception as exc:  # noqa: BLE001
                     print(f"Firestore publish failed; will retry: {exc}", file=sys.stderr)
-                    # Keep count_changed true so the current state retries next frame.
                     last_publish = now
 
             if args.preview:
@@ -589,11 +713,16 @@ def main() -> None:
     except KeyboardInterrupt:
         print("Stop requested by user (Ctrl+C).")
     finally:
-        camera.release()
+        if camera is not None:
+            camera.release()
         if args.preview:
             cv2.destroyAllWindows()
         try:
-            publisher.publish(entries, exits, current_inside, sensor_online=False, force_snapshot=True)
+            publisher.publish(
+                entries, exits, current_inside,
+                sensor_online=False,
+                force_snapshot=True,
+            )
         except Exception as exc:  # noqa: BLE001
             print(f"Could not publish final offline state: {exc}", file=sys.stderr)
 

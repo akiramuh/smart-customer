@@ -63,6 +63,19 @@ class CommandService {
     );
   }
 
+  /// Meminta komputer melepaskan atau membuka kembali akses webcam.
+  ///
+  /// Proses Python tetap berjalan untuk memantau perintah berikutnya.
+  Future<void> setCameraEnabled(String cameraId, bool enabled) async {
+    await _doc(cameraId).set(
+      <String, dynamic>{
+        'cameraEnabled': enabled,
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+  }
+
   /// Meminta proses Computer Vision mereset jumlah orang di dalam ke 0.
   ///
   /// Perintah ditandai dengan timestamp baru agar proses mengenalinya sebagai
