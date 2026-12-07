@@ -231,7 +231,7 @@ class CommandReader:
         return value if isinstance(value, bool) else None
 
     def fetch(self) -> dict[str, Any]:
-        """Return the current command document as a plain dict (empty when absent).""
+        """Return the current command document as a plain dict (empty when absent)."""
         try:
             snap = self.command_ref.get()
         except Exception as exc:  # noqa: BLE001 - a transient read error must not stop counting.
@@ -454,6 +454,9 @@ def main() -> None:
                     count_changed = True
 
                 requested_camera_enabled = CommandReader.camera_enabled(command_data)
+                if requested_camera_enabled is None and command_reader.last_read_error is None:
+                    # A successful read with no setting means a legacy/default ON installation.
+                    requested_camera_enabled = True
                 if requested_camera_enabled is not None and requested_camera_enabled != camera_enabled:
                     camera_enabled = requested_camera_enabled
                     print(
