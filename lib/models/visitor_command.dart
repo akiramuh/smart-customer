@@ -20,6 +20,9 @@ class VisitorCommand {
   /// di-reset ke 0.
   final int? resetOccupancyAt;
 
+  /// Status kamera yang diminta pengguna melalui aplikasi mobile.
+  final bool? cameraEnabled;
+
   /// Waktu dokumen terakhir diperbarui (server timestamp), null jika belum ada.
   final DateTime? updatedAt;
 
@@ -27,6 +30,7 @@ class VisitorCommand {
     this.maxCapacity,
     this.alertThreshold,
     this.resetOccupancyAt,
+    this.cameraEnabled,
     this.updatedAt,
   });
 
@@ -35,6 +39,7 @@ class VisitorCommand {
       maxCapacity: _readInt(data['maxCapacity']),
       alertThreshold: _readInt(data['alertThreshold']),
       resetOccupancyAt: _readInt(data['resetOccupancyAt']),
+      cameraEnabled: _readBool(data['cameraEnabled']),
       updatedAt: _readTime(data['updatedAt']),
     );
   }
@@ -43,6 +48,8 @@ class VisitorCommand {
     if (value is num && value.isFinite) return value.toInt();
     return null;
   }
+
+  static bool? _readBool(Object? value) => value is bool ? value : null;
 
   static DateTime? _readTime(Object? value) {
     if (value is Timestamp) return value.toDate();
@@ -54,11 +61,13 @@ class VisitorCommand {
     int? maxCapacity,
     int? alertThreshold,
     int? resetOccupancyAt,
+    bool? cameraEnabled,
   }) {
     return VisitorCommand(
       maxCapacity: maxCapacity ?? this.maxCapacity,
       alertThreshold: alertThreshold ?? this.alertThreshold,
       resetOccupancyAt: resetOccupancyAt ?? this.resetOccupancyAt,
+      cameraEnabled: cameraEnabled ?? this.cameraEnabled,
       updatedAt: updatedAt,
     );
   }
@@ -74,10 +83,11 @@ class VisitorCommand {
     return other is VisitorCommand &&
         other.maxCapacity == maxCapacity &&
         other.alertThreshold == alertThreshold &&
-        other.resetOccupancyAt == resetOccupancyAt;
+        other.resetOccupancyAt == resetOccupancyAt &&
+        other.cameraEnabled == cameraEnabled;
   }
 
   @override
   int get hashCode =>
-      Object.hash(maxCapacity, alertThreshold, resetOccupancyAt);
+      Object.hash(maxCapacity, alertThreshold, resetOccupancyAt, cameraEnabled);
 }
