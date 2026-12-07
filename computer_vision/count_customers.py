@@ -207,6 +207,7 @@ class CommandReader:
       maxCapacity     -> store capacity shown on the dashboard
       alertThreshold  -> occupancy at which an FCM crowd alert is sent
       resetOccupancyAt-> epoch milliseconds of the latest manual reset request
+      cameraEnabled   -> whether the webcam should be opened by this process
     """
 
     def __init__(self, db: Any, camera_id: str):
