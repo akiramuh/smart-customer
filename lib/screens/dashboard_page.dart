@@ -580,20 +580,26 @@ class _CameraControlCardState extends State<_CameraControlCard> {
 
             final actualEnabled =
                 widget.actualCameraOnline && !widget.dataFromCache;
-            final isSettled = requestedEnabled == actualEnabled;
+            final hasFreshState =
+                !widget.dataIsStale && !widget.dataFromCache;
+            final isSettled =
+                hasFreshState && requestedEnabled == actualEnabled;
 
             String statusText;
             Color statusColor;
-            if (isSettled && requestedEnabled) {
+            if (!hasFreshState) {
+              statusText = requestedEnabled
+                  ? 'Menunggu komputer terhubung'
+                  : 'Menunggu komputer mengonfirmasi';
+              statusColor = const Color(0xFFB54708);
+            } else if (isSettled && requestedEnabled) {
               statusText = 'Kamera aktif';
               statusColor = const Color(0xFF15803D);
             } else if (isSettled && !requestedEnabled) {
               statusText = 'Kamera dimatikan';
               statusColor = const Color(0xFF667085);
             } else if (requestedEnabled) {
-              statusText = widget.dataIsStale || widget.dataFromCache
-                  ? 'Menunggu komputer terhubung'
-                  : 'Mengaktifkan kamera...';
+              statusText = 'Mengaktifkan kamera...';
               statusColor = const Color(0xFFB54708);
             } else {
               statusText = 'Mematikan kamera...';
