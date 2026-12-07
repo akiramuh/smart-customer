@@ -82,7 +82,9 @@ class _MainNavigationState extends State<MainNavigation> {
                       setState(() => selectedIndex = index);
                     },
                     extended: isExtended,
-                    labelType: NavigationRailLabelType.all,
+                    labelType: isExtended
+                      ? NavigationRailLabelType.none
+                      : NavigationRailLabelType.all,
                     minWidth: 78,
                     minExtendedWidth: 216,
                     leading: Padding(

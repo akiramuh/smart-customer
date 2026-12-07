@@ -6,8 +6,8 @@ import '../services/api_service.dart';
 class HistoryPage extends StatelessWidget {
   const HistoryPage({super.key});
 
-  static final Stream<List<CustomerEvent>> _historyStream =
-      ApiService().watchHistory();
+  static final Stream<List<CustomerEvent>> _historyStream = ApiService()
+      .watchHistory();
 
   Color _statusColor(String status) {
     switch (status) {
@@ -53,8 +53,7 @@ class HistoryPage extends StatelessWidget {
             return const _HistoryMessage(
               icon: Icons.cloud_off_outlined,
               title: 'Riwayat belum dapat dimuat',
-              message:
-                  'Periksa koneksi dan izin akses Firestore, kemudian coba kembali.',
+              message: 'Periksa koneksi dan izin akses Firestore, kemudian coba kembali.',
             );
           }
 
@@ -63,8 +62,7 @@ class HistoryPage extends StatelessWidget {
             return const _HistoryMessage(
               icon: Icons.history_rounded,
               title: 'Belum ada riwayat',
-              message:
-                  'Catatan akan muncul setelah program Computer Vision menyimpan snapshot historis.',
+              message: 'Catatan akan muncul setelah program Computer Vision menyimpan snapshot historis.',
             );
           }
 
@@ -95,9 +93,7 @@ class HistoryPage extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 18),
-                      ...history.asMap().entries.map((entry) {
-                        final index = entry.key;
-                        final event = entry.value;
+                      ...history.map((event) {
                         final statusColor = _statusColor(event.densityStatus);
 
                         return Container(
@@ -109,9 +105,7 @@ class HistoryPage extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: const Color(0xFFE7ECF3),
-                            ),
+                            border: Border.all(color: const Color(0xFFE7ECF3)),
                           ),
                           child: Row(
                             children: [
@@ -222,10 +216,7 @@ class _HistoryMessage extends StatelessWidget {
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFF667085),
-                  height: 1.5,
-                ),
+                style: const TextStyle(color: Color(0xFF667085), height: 1.5),
               ),
             ],
           ),
