@@ -75,12 +75,15 @@ class RealtimeService {
   /// Hasil diurutkan dari waktu paling lama ke paling baru untuk sumbu X.
   Stream<List<VisitorTrendPoint>> watchChartValues() {
     return _collection
-        .where('isSnapshot', isEqualTo: true)
         .orderBy('timestamp', descending: true)
-        .limit(24)
+        .limit(100)
         .snapshots()
         .map((snapshot) {
-      final points = snapshot.docs.map((doc) {
+      final historicalDocs = snapshot.docs
+          .where((doc) => doc.data()['isSnapshot'] == true)
+          .take(24);
+
+      final points = historicalDocs.map((doc) {
         final data = doc.data();
         final value = data['jumlahDiDalam'];
         final timestamp = _readTime(data['timestamp']);
