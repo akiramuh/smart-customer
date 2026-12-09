@@ -3,16 +3,26 @@ import 'package:flutter/material.dart';
 
 import '../services/realtime_service.dart';
 
-class CustomerChart extends StatelessWidget {
+class CustomerChart extends StatefulWidget {
   const CustomerChart({super.key, this.maxValue = 40});
 
   /// Batas atas sumbu Y (biasanya kapasitas maksimal toko).
   final double maxValue;
 
   @override
+  State<CustomerChart> createState() => _CustomerChartState();
+}
+
+class _CustomerChartState extends State<CustomerChart> {
+  // Reuse one Firestore stream instead of recreating the listener whenever
+  // the dashboard's 15-second freshness ticker rebuilds its widgets.
+  late final Stream<List<double>> _valuesStream =
+      RealtimeService().watchChartValues();
+
+  @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<double>>(
-      stream: RealtimeService().watchChartValues(),
+      stream: _valuesStream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return const Center(
@@ -38,9 +48,11 @@ class CustomerChart extends StatelessWidget {
           );
         }
 
-        return CustomPaint(
-          painter: CustomerChartPainter(values: values, maxValue: maxValue),
-          size: Size.infinite,
+        return RepaintBoundary(
+          child: CustomPaint(
+            painter: CustomerChartPainter(values: values, maxValue: widget.maxValue),
+            size: Size.infinite,
+          ),
         );
       },
     );
