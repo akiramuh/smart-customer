@@ -468,8 +468,10 @@ class LatestFrameCamera:
     of old frames. Older frames are overwritten in the one-frame buffer.
     """
 
-    def __init__(self, capture: Any):
+    def __init__(self, capture: Any, max_width: int, max_height: int):
         self.capture = capture
+        self.max_width = max_width
+        self.max_height = max_height
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._frame = None
@@ -487,6 +489,21 @@ class LatestFrameCamera:
         while not self._stop.is_set():
             ok, frame = self.capture.read()
             if ok and frame is not None:
+                height, width = frame.shape[:2]
+                if width > self.max_width or height > self.max_height:
+                    scale = min(
+                        self.max_width / width,
+                        self.max_height / height,
+                    )
+                    target_size = (
+                        max(1, int(width * scale)),
+                        max(1, int(height * scale)),
+                    )
+                    frame = cv2.resize(
+                        frame,
+                        target_size,
+                        interpolation=cv2.INTER_AREA,
+                    )
                 with self._lock:
                     self._frame = frame
                     self._sequence += 1
@@ -640,6 +657,8 @@ def main() -> None:
     metrics_inference_seconds = 0.0
 
     alert_pending = False
+    alert_in_progress = False
+    alert_result_queue: queue.Queue = queue.Queue()
     last_alert_attempt = 0.0
     last_publish = 0.0
     count_changed = False
@@ -665,6 +684,22 @@ def main() -> None:
 
         while True:
             now = time.monotonic()
+
+            # Retrieve completed FCM results without waiting on the network.
+            while True:
+                try:
+                    alert_succeeded, alert_result = alert_result_queue.get_nowait()
+                except queue.Empty:
+                    break
+                alert_in_progress = False
+                if alert_succeeded:
+                    print(
+                        f"FCM crowd alert sent to topic '{FCM_ALERT_TOPIC}': {alert_result}"
+                    )
+                    alert_pending = False
+                else:
+                    print(f"FCM alert send failed; will retry: {alert_result}", file=sys.stderr)
+                    alert_pending = True
 
             # Firestore command reads now happen on a worker thread. This loop only
             # reads the latest in-memory copy and never waits on network latency.
@@ -744,7 +779,11 @@ def main() -> None:
                     args.camera_fps,
                 )
                 if candidate.isOpened():
-                    camera = LatestFrameCamera(candidate)
+                    camera = LatestFrameCamera(
+                        candidate,
+                        max_width=args.camera_width,
+                        max_height=args.camera_height,
+                    )
                     camera_online = True
                     last_frame_sequence = -1
                     last_inference_at = 0.0
@@ -937,10 +976,12 @@ def main() -> None:
             now = time.monotonic()
             if (
                 alert_pending
+                and not alert_in_progress
                 and current_inside >= alert_threshold
                 and now - last_alert_attempt >= 10.0
             ):
                 last_alert_attempt = now
+                alert_in_progress = True
                 # FCM is sent on a short-lived worker so a network delay never
                 # blocks camera capture or the next YOLO inference.
                 def send_alert_async(
@@ -949,19 +990,16 @@ def main() -> None:
                     camera_id: str = args.camera_id.strip(),
                 ) -> None:
                     try:
-                        message_id = send_crowd_alert(inside, threshold, camera_id)
-                        print(
-                            f"FCM crowd alert sent to topic '{FCM_ALERT_TOPIC}': {message_id}"
-                        )
+                        result = send_crowd_alert(inside, threshold, camera_id)
+                        alert_result_queue.put((True, result))
                     except Exception as exc:  # noqa: BLE001
-                        print(f"FCM alert send failed: {exc}", file=sys.stderr)
+                        alert_result_queue.put((False, str(exc)))
 
                 threading.Thread(
                     target=send_alert_async,
                     name="fcm-alert-sender",
                     daemon=True,
                 ).start()
-                alert_pending = False
 
             today = local_date_key()
             if today != active_date:
