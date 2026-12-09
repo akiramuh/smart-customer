@@ -391,12 +391,12 @@ class _DashboardContentState extends State<_DashboardContent> {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'Data pengunjung beberapa jam terakhir',
+                  '24 snapshot historis terakhir · interval sekitar 1 menit',
                   style: TextStyle(fontSize: 12, color: Color(0xFF657184)),
                 ),
                 const SizedBox(height: 18),
                 SizedBox(
-                  height: 180,
+                  height: 230,
                   child: CustomerChart(maxValue: capacity.toDouble()),
                 ),
               ],
