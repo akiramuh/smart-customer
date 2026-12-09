@@ -177,7 +177,7 @@ Profil default di atas ditujukan untuk laptop CPU-only yang juga menjalankan Flu
 Jika laptop masih terasa berat, coba profil lebih ringan:
 
 ```powershell
-python .\\computer_vision\\count_customers.py `
+python .\computer_vision\count_customers.py `
   --credentials "$HOME\\firebase-keys\\smart-customer-ecc66-service-account.json" `
   --project-id "smart-customer-ecc66" `
   --imgsz 320 `
@@ -193,7 +193,7 @@ Ukuran inferensi 320 dan FPS lebih rendah dapat mengurangi beban CPU, tetapi ora
 Untuk mengetahui opsi lengkap:
 
 ```powershell
-python .\\computer_vision\\count_customers.py --help
+python .\computer_vision\count_customers.py --help
 ```
 
 Baris `Performance: ...` pada terminal adalah ukuran yang perlu dicatat saat membandingkan konfigurasi. Jangan menjalankan `--preview` ketika menguji performa operasional karena gambar, kotak, dan teks menambah beban rendering.
