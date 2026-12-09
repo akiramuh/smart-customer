@@ -102,6 +102,10 @@ def parse_args() -> argparse.Namespace:
         help="Maximum PyTorch CPU threads, leaving resources for Flutter/browser (default: 3).",
     )
     parser.add_argument(
+        "--device", type=str, default="cpu",
+        help="Ultralytics device, normally 'cpu' on this laptop or '0' for CUDA GPU.",
+    )
+    parser.add_argument(
         "--command-poll-seconds", type=float, default=2.0,
         help="Background Firestore command polling interval (default: 2).",
     )
@@ -567,6 +571,8 @@ def main() -> None:
         raise SystemExit("--camera-fps and --torch-threads must be at least 1.")
     if args.command_poll_seconds < 0.5 or args.performance_log_seconds < 1:
         raise SystemExit("--command-poll-seconds must be >= 0.5 and --performance-log-seconds >= 1.")
+    if not args.device.strip():
+        raise SystemExit("--device must not be empty.")
     if not args.camera_id.strip():
         raise SystemExit("--camera-id must not be empty.")
 
@@ -582,7 +588,8 @@ def main() -> None:
     print(
         f"Performance profile: CPU threads={args.torch_threads}, "
         f"imgsz={args.imgsz}, max inference FPS={args.inference_fps}, "
-        f"camera={args.camera_width}x{args.camera_height}@{args.camera_fps}"
+        f"camera={args.camera_width}x{args.camera_height}@{args.camera_fps}, "
+        f"device={args.device}"
     )
 
     db = create_firestore_client(args)
@@ -808,16 +815,14 @@ def main() -> None:
             # If the inference loop is slower than capture, sequence jumps forward
             # and old frames are discarded instead of queued.
             if sequence == last_frame_sequence:
-                time.sleep(0.002)
+                time.sleep(0.005)
                 continue
 
             frame_interval = 1.0 / args.inference_fps
             remaining = frame_interval - (now - last_inference_at)
             if last_inference_at > 0 and remaining > 0:
                 time.sleep(min(remaining, 0.01))
-                sequence, frame, last_frame_at, read_failures = camera.latest()
-                if frame is None or sequence == last_frame_sequence:
-                    continue
+                continue
 
             last_frame_sequence = sequence
             inference_started = time.perf_counter()
@@ -832,7 +837,7 @@ def main() -> None:
                 classes=[0],  # COCO class 0 = person
                 conf=args.confidence,
                 imgsz=args.imgsz,
-                device="cpu",
+                device=args.device,
                 verbose=False,
             )[0]
 
