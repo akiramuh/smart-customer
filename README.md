@@ -178,7 +178,7 @@ Jika laptop masih terasa berat, coba profil lebih ringan:
 
 ```powershell
 python .\computer_vision\count_customers.py `
-  --credentials "$HOME\\firebase-keys\\smart-customer-ecc66-service-account.json" `
+  --credentials "$HOME\firebase-keys\smart-customer-ecc66-service-account.json" `
   --project-id "smart-customer-ecc66" `
   --imgsz 320 `
   --inference-fps 6 `
@@ -190,21 +190,7 @@ python .\computer_vision\count_customers.py `
 
 Ukuran inferensi 320 dan FPS lebih rendah dapat mengurangi beban CPU, tetapi orang yang kecil atau jauh dari kamera bisa lebih sulit terdeteksi. Uji akurasi penghitungan pada posisi kamera sebenarnya sebelum memilih profil tersebut sebagai konfigurasi operasional.
 
-Untuk mengetahui opsi lengkap:
-
-```powershell
-python .\computer_vision\count_customers.py --help
-```
-
-Baris `Performance: ...` pada terminal adalah ukuran yang perlu dicatat saat membandingkan konfigurasi. Jangan menjalankan `--preview` ketika menguji performa operasional karena gambar, kotak, dan teks menambah beban rendering.
-
-Untuk melihat opsi yang tersedia:
-
-```powershell
-python .\computer_vision\count_customers.py --help
-```
-
-Opsi `--preview` menampilkan video lokal untuk debugging. Jangan gunakan preview saat menguji mode operasional tanpa tampilan video.
+Baris `Performance: ...` pada terminal adalah ukuran yang perlu dicatat saat membandingkan konfigurasi. Jangan menjalankan `--preview` ketika menguji performa operasional karena gambar, kotak, dan teks menambah beban rendering. Opsi `--preview` hanya untuk debugging lokal.
 
 ## Menjalankan dashboard Flutter secara bersamaan
 
