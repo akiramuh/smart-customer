@@ -150,10 +150,53 @@ python .\computer_vision\count_customers.py `
   --project-id "smart-customer-ecc66" `
   --camera-id "minimarket-main" `
   --publish-seconds 15 `
-  --snapshot-seconds 60
+  --snapshot-seconds 60 `
+  --imgsz 416 `
+  --inference-fps 10 `
+  --camera-width 640 `
+  --camera-height 480 `
+  --camera-fps 15 `
+  --torch-threads 3 `
+  --command-poll-seconds 2 `
+  --device cpu
 ```
 
 Mode default adalah **headless**: program tidak menampilkan jendela video/bounding box dan hanya mengirim statistik agregat. Biarkan terminal ini tetap terbuka selama program berjalan. Hentikan dengan `Ctrl+C` di terminal tersebut.
+
+### Profil performa Computer Vision
+
+Profil default di atas ditujukan untuk laptop CPU-only yang juga menjalankan Flutter dan browser:
+
+- Inferensi YOLO menggunakan `imgsz=416`, bukan ukuran default yang lebih besar.
+- Proses inferensi dibatasi maksimal 10 FPS. Thread kamera terus membaca frame, tetapi hanya frame paling baru yang diproses; frame lama dibuang agar antrean tidak menumpuk.
+- Resolusi webcam diminta 640 × 480 dengan buffer sekecil mungkin.
+- PyTorch dibatasi 3 thread intra-op dan 1 thread inter-op; OpenCV dibatasi 1 thread untuk mengurangi perebutan CPU.
+- Pembacaan perintah Firestore dan penulisan status Firestore dijalankan pada worker terpisah. FCM juga dikirim di thread latar belakang.
+- Setiap 10 detik, terminal mencetak FPS inferensi aktual dan rata-rata waktu inferensi YOLO. Nilai FPS aktual dapat lebih rendah dari target bila CPU tidak mampu menyelesaikan inferensi 10 kali per detik.
+
+Jika laptop masih terasa berat, coba profil lebih ringan:
+
+```powershell
+python .\\computer_vision\\count_customers.py `
+  --credentials "$HOME\\firebase-keys\\smart-customer-ecc66-service-account.json" `
+  --project-id "smart-customer-ecc66" `
+  --imgsz 320 `
+  --inference-fps 6 `
+  --camera-width 640 `
+  --camera-height 480 `
+  --torch-threads 2 `
+  --device cpu
+```
+
+Ukuran inferensi 320 dan FPS lebih rendah dapat mengurangi beban CPU, tetapi orang yang kecil atau jauh dari kamera bisa lebih sulit terdeteksi. Uji akurasi penghitungan pada posisi kamera sebenarnya sebelum memilih profil tersebut sebagai konfigurasi operasional.
+
+Untuk mengetahui opsi lengkap:
+
+```powershell
+python .\\computer_vision\\count_customers.py --help
+```
+
+Baris `Performance: ...` pada terminal adalah ukuran yang perlu dicatat saat membandingkan konfigurasi. Jangan menjalankan `--preview` ketika menguji performa operasional karena gambar, kotak, dan teks menambah beban rendering.
 
 Untuk melihat opsi yang tersedia:
 
