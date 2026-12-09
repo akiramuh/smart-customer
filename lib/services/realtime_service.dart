@@ -1,7 +1,17 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/customer_stats.dart';
+
+/// Satu titik data bertimestamp untuk grafik tren pengunjung.
+class VisitorTrendPoint {
+  const VisitorTrendPoint({
+    required this.timestamp,
+    required this.visitors,
+  });
+
+  final DateTime timestamp;
+  final double visitors;
+}
 
 class RealtimeService {
   RealtimeService({
@@ -58,25 +68,38 @@ class RealtimeService {
     });
   }
 
-  // Mengambil riwayat jumlah pengunjung untuk grafik.
-  Stream<List<double>> watchChartValues() {
+  /// Mengambil hanya dokumen snapshot historis (bukan dokumen current_*).
+  ///
+  /// Python membuat snapshot berkala. Query ini menghindari titik duplikat
+  /// dari heartbeat dokumen current yang diperbarui lebih sering.
+  /// Hasil diurutkan dari waktu paling lama ke paling baru untuk sumbu X.
+  Stream<List<VisitorTrendPoint>> watchChartValues() {
     return _collection
+        .where('isSnapshot', isEqualTo: true)
         .orderBy('timestamp', descending: true)
         .limit(24)
         .snapshots()
         .map((snapshot) {
-      final docs = snapshot.docs.toList().reversed;
-
-      return docs.map((doc) {
+      final points = snapshot.docs.map((doc) {
         final data = doc.data();
         final value = data['jumlahDiDalam'];
+        final timestamp = _readTime(data['timestamp']);
 
-        if (value is num) {
-          return value.toDouble();
+        if (value is! num ||
+            !value.isFinite ||
+            value < 0 ||
+            timestamp == null) {
+          return null;
         }
 
-        return 0.0;
-      }).toList();
+        return VisitorTrendPoint(
+          timestamp: timestamp,
+          visitors: value.toDouble(),
+        );
+      }).whereType<VisitorTrendPoint>().toList();
+
+      points.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      return points;
     });
   }
 }
