@@ -140,6 +140,9 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     const email = readString(data, "email");
     const displayName = readString(data, "displayName");
     const role = data.role === undefined ? undefined : readRole(data.role);
+    if (targetUid === actorUid && role !== undefined && role !== "admin") {
+      throw new HttpsError("failed-precondition", "Role admin pada akun yang sedang digunakan tidak dapat diturunkan dari sesi ini.");
+    }
     if (email !== undefined) patch.email = email;
     if (displayName !== undefined) patch.displayName = displayName;
     if (Object.keys(patch).length === 0 && role === undefined) {
