@@ -178,6 +178,8 @@ class _MainNavigationState extends State<MainNavigation> {
   }
 
   Widget _buildMobileNavigation() {
+    final colors = Theme.of(context).colorScheme;
+
     return Scaffold(
       body: IndexedStack(
         index: _mobileIndex,
@@ -186,8 +188,8 @@ class _MainNavigationState extends State<MainNavigation> {
       bottomNavigationBar: NavigationBar(
         height: 68,
         selectedIndex: _mobileIndex,
-        backgroundColor: Colors.white,
-        indicatorColor: const Color(0xFFEAF2FF),
+        backgroundColor: colors.surface,
+        indicatorColor: colors.primaryContainer,
         onDestinationSelected: (index) {
           setState(() => _mobileIndex = index);
         },
