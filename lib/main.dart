@@ -6,8 +6,8 @@ import 'package:flutter/material.dart';
 import 'auth/auth_gate.dart';
 import 'firebase_options.dart';
 import 'screens/main_navigation.dart';
-import 'services/notification_service.dart';
 import 'services/app_theme_controller.dart';
+import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
