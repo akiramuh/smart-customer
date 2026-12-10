@@ -967,6 +967,22 @@ class _CameraControlCardState extends State<_CameraControlCard> {
     }
   }
 
+  Future<void> _recordActivity({
+    required String action,
+    required String description,
+    Map<String, dynamic> metadata = const {},
+  }) async {
+    try {
+      await ActivityLogService().log(
+        action: action,
+        description: description,
+        metadata: metadata,
+      );
+    } catch (error) {
+      debugPrint('Pencatatan aktivitas gagal: $error');
+    }
+  }
+
   Future<void> _changeCamera(bool enabled) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1004,7 +1020,7 @@ class _CameraControlCardState extends State<_CameraControlCard> {
         CommandService.defaultCameraId,
         enabled,
       );
-      await ActivityLogService().log(
+      await _recordActivity(
         action: 'camera.command.updated',
         description: enabled
             ? 'Perintah mengaktifkan kamera dikirim dari aplikasi mobile.'
