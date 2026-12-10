@@ -65,7 +65,10 @@ async function requireAnotherAdmin(
   if (target.data()?.role !== "admin") return;
 
   const admins = await db.collection("users").where("role", "==", "admin").get();
-  if (admins.size <= 1) {
+  const otherActiveAdmins = admins.docs.filter((document) =>
+    document.id !== targetUid && document.data().disabled !== true,
+  );
+  if (otherActiveAdmins.length === 0) {
     throw new HttpsError(
       "failed-precondition",
       "Aksi ditolak karena sistem harus memiliki setidaknya satu akun admin aktif.",
@@ -130,6 +133,7 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
         email,
         displayName,
         role,
+        disabled: false,
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
         createdBy: actorUid,
