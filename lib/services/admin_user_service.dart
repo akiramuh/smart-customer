@@ -93,7 +93,7 @@ class AdminUserService {
     required String uid,
     required bool disabled,
   }) async {
-    await _callable.call('manageUsers', <String, dynamic>{
+    await _callable.call(<String, dynamic>{
       'action': 'setDisabled',
       'uid': uid,
       'disabled': disabled,
