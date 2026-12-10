@@ -117,9 +117,10 @@ class _SettingsPageState extends State<SettingsPage> {
         description: 'Kapasitas maksimum diubah menjadi $value orang.',
         metadata: {'maxCapacity': value},
       );
+      if (!mounted) return;
       _showSnack('Kapasitas maksimum diubah menjadi $value orang.');
     } catch (_) {
-      _showSnack('Gagal menyimpan kapasitas maksimum.');
+      if (mounted) _showSnack('Gagal menyimpan kapasitas maksimum.');
     }
   }
 
@@ -140,9 +141,10 @@ class _SettingsPageState extends State<SettingsPage> {
         description: 'Ambang notifikasi diubah menjadi $value orang.',
         metadata: {'alertThreshold': value},
       );
+      if (!mounted) return;
       _showSnack('Ambang notifikasi diubah menjadi $value orang.');
     } catch (_) {
-      _showSnack('Gagal menyimpan ambang notifikasi.');
+      if (mounted) _showSnack('Gagal menyimpan ambang notifikasi.');
     }
   }
 
@@ -175,9 +177,10 @@ class _SettingsPageState extends State<SettingsPage> {
         description: 'Permintaan reset jumlah pengunjung dikirim.',
         metadata: {'cameraId': CommandService.defaultCameraId},
       );
+      if (!mounted) return;
       _showSnack('Permintaan reset dikirim ke kamera.');
     } catch (_) {
-      _showSnack('Gagal mengirim permintaan reset.');
+      if (mounted) _showSnack('Gagal mengirim permintaan reset.');
     }
   }
 
