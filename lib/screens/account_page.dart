@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../services/notification_service.dart';
+import '../services/app_theme_controller.dart';
 
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key});
@@ -59,6 +60,97 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
+  Future<void> _chooseThemeMode() async {
+    final selectedMode = await showModalBottomSheet<ThemeMode>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final colors = Theme.of(sheetContext).colorScheme;
+        final currentMode = AppThemeController.instance.themeMode;
+
+        Widget option({
+          required ThemeMode mode,
+          required String title,
+          required String description,
+        }) {
+          final selected = currentMode == mode;
+          return ListTile(
+            leading: Icon(
+              AppThemeController.iconFor(mode),
+              color: selected ? colors.primary : colors.onSurfaceVariant,
+            ),
+            title: Text(title),
+            subtitle: Text(description),
+            trailing: selected
+                ? Icon(Icons.check_circle_rounded, color: colors.primary)
+                : null,
+            onTap: () => Navigator.of(sheetContext).pop(mode),
+          );
+        }
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Mode Tampilan',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+                option(
+                  mode: ThemeMode.light,
+                  title: 'Terang',
+                  description: AppThemeController.descriptionFor(
+                    ThemeMode.light,
+                  ),
+                ),
+                option(
+                  mode: ThemeMode.dark,
+                  title: 'Gelap',
+                  description: AppThemeController.descriptionFor(
+                    ThemeMode.dark,
+                  ),
+                ),
+                option(
+                  mode: ThemeMode.system,
+                  title: 'Otomatis',
+                  description: AppThemeController.descriptionFor(
+                    ThemeMode.system,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (selectedMode == null || !mounted) return;
+
+    try {
+      await AppThemeController.instance.setThemeMode(selectedMode);
+      if (!mounted) return;
+      _showSnack(
+        'Mode tampilan ' +
+            AppThemeController.labelFor(selectedMode) +
+            ' diterapkan.',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showSnack('Mode tampilan gagal disimpan di perangkat.');
+    }
+  }
+
   Future<void> _confirmAndSignOut() async {
     if (_signingOut) return;
 
@@ -108,6 +200,8 @@ class _AccountPageState extends State<AccountPage> {
   @override
   Widget build(BuildContext context) {
     final notificationSupported = NotificationService.isSupported;
+    final colors = Theme.of(context).colorScheme;
+    final themeMode = AppThemeController.instance.themeMode;
 
     return Scaffold(
       appBar: AppBar(
@@ -115,7 +209,8 @@ class _AccountPageState extends State<AccountPage> {
           'Akun',
           style: TextStyle(fontWeight: FontWeight.w700),
         ),
-        backgroundColor: const Color(0xFFF5F7FB),
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        foregroundColor: colors.onSurface,
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
@@ -123,21 +218,21 @@ class _AccountPageState extends State<AccountPage> {
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: colors.surface,
               borderRadius: BorderRadius.circular(22),
             ),
-            child: const Row(
+            child: Row(
               children: [
                 CircleAvatar(
                   radius: 27,
-                  backgroundColor: Color(0xFFEAF2FF),
+                  backgroundColor: colors.primaryContainer,
                   child: Icon(
                     Icons.person_rounded,
-                    color: Color(0xFF175CD3),
+                    color: colors.onPrimaryContainer,
                     size: 30,
                   ),
                 ),
-                SizedBox(width: 14),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -145,16 +240,16 @@ class _AccountPageState extends State<AccountPage> {
                       Text(
                         'Akun Smart Customer',
                         style: TextStyle(
-                          color: Color(0xFF152033),
+                          color: colors.onSurface,
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      SizedBox(height: 4),
+                      const SizedBox(height: 4),
                       Text(
-                        'Kelola notifikasi dan sesi akun Anda.',
+                        'Kelola preferensi dan sesi akun Anda.',
                         style: TextStyle(
-                          color: Color(0xFF657184),
+                          color: colors.onSurfaceVariant,
                           fontSize: 13,
                         ),
                       ),
@@ -165,22 +260,97 @@ class _AccountPageState extends State<AccountPage> {
             ),
           ),
           const SizedBox(height: 22),
-          const Padding(
-            padding: EdgeInsets.only(left: 2, bottom: 10),
+          Padding(
+            padding: const EdgeInsets.only(left: 2, bottom: 10),
             child: Text(
               'PREFERENSI',
               style: TextStyle(
-                color: Color(0xFF657184),
+                color: colors.onSurfaceVariant,
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 1,
               ),
             ),
           ),
+          Material(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: _chooseThemeMode,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 15,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: colors.primaryContainer,
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: Icon(
+                        AppThemeController.iconFor(themeMode),
+                        color: colors.onPrimaryContainer,
+                      ),
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Mode Tampilan',
+                            style: TextStyle(
+                              color: colors.onSurface,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            AppThemeController.descriptionFor(themeMode),
+                            style: TextStyle(
+                              color: colors.onSurfaceVariant,
+                              fontSize: 12,
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          AppThemeController.labelFor(themeMode),
+                          style: TextStyle(
+                            color: colors.primary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Icon(
+                          Icons.expand_more_rounded,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: colors.surface,
               borderRadius: BorderRadius.circular(18),
             ),
             child: Row(
@@ -189,32 +359,32 @@ class _AccountPageState extends State<AccountPage> {
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEAF2FF),
+                    color: colors.primaryContainer,
                     borderRadius: BorderRadius.circular(13),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.notifications_active_outlined,
-                    color: Color(0xFF175CD3),
+                    color: colors.onPrimaryContainer,
                   ),
                 ),
                 const SizedBox(width: 13),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Notifikasi',
                         style: TextStyle(
-                          color: Color(0xFF152033),
+                          color: colors.onSurface,
                           fontWeight: FontWeight.w700,
                           fontSize: 14,
                         ),
                       ),
-                      SizedBox(height: 4),
+                      const SizedBox(height: 4),
                       Text(
                         'Pemberitahuan saat minimarket mencapai kondisi ramai.',
                         style: TextStyle(
-                          color: Color(0xFF657184),
+                          color: colors.onSurfaceVariant,
                           fontSize: 12,
                           height: 1.4,
                         ),
@@ -241,21 +411,24 @@ class _AccountPageState extends State<AccountPage> {
           ),
           if (!notificationSupported) ...[
             const SizedBox(height: 8),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
                 'Kontrol notifikasi saat ini hanya tersedia pada Android.',
-                style: TextStyle(color: Color(0xFF657184), fontSize: 12),
+                style: TextStyle(
+                  color: colors.onSurfaceVariant,
+                  fontSize: 12,
+                ),
               ),
             ),
           ],
           const SizedBox(height: 28),
-          const Padding(
-            padding: EdgeInsets.only(left: 2, bottom: 10),
+          Padding(
+            padding: const EdgeInsets.only(left: 2, bottom: 10),
             child: Text(
               'SESI',
               style: TextStyle(
-                color: Color(0xFF657184),
+                color: colors.onSurfaceVariant,
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 1,
@@ -263,7 +436,7 @@ class _AccountPageState extends State<AccountPage> {
             ),
           ),
           Material(
-            color: Colors.white,
+            color: colors.surface,
             borderRadius: BorderRadius.circular(18),
             child: InkWell(
               borderRadius: BorderRadius.circular(18),
@@ -279,32 +452,32 @@ class _AccountPageState extends State<AccountPage> {
                       width: 42,
                       height: 42,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFF0EF),
+                        color: colors.errorContainer,
                         borderRadius: BorderRadius.circular(13),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.logout_rounded,
-                        color: Color(0xFFB42318),
+                        color: colors.onErrorContainer,
                       ),
                     ),
                     const SizedBox(width: 13),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Keluar Akun',
                             style: TextStyle(
-                              color: Color(0xFFB42318),
+                              color: colors.error,
                               fontWeight: FontWeight.w700,
                               fontSize: 14,
                             ),
                           ),
-                          SizedBox(height: 4),
+                          const SizedBox(height: 4),
                           Text(
                             'Akhiri sesi penggunaan aplikasi.',
                             style: TextStyle(
-                              color: Color(0xFF657184),
+                              color: colors.onSurfaceVariant,
                               fontSize: 12,
                             ),
                           ),
@@ -318,9 +491,9 @@ class _AccountPageState extends State<AccountPage> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     else
-                      const Icon(
+                      Icon(
                         Icons.chevron_right_rounded,
-                        color: Color(0xFF98A2B3),
+                        color: colors.onSurfaceVariant,
                       ),
                   ],
                 ),
