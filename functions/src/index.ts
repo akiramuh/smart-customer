@@ -168,11 +168,11 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     if (Object.keys(patch).length === 0 && role === undefined) {
       throw new HttpsError("invalid-argument", "Tidak ada perubahan pengguna.");
     }
-    if (Object.keys(patch).length > 0) {
-      await auth.updateUser(targetUid, patch);
-    }
     if (role !== undefined && role !== "admin") {
       await requireAnotherAdmin(db, targetUid);
+    }
+    if (Object.keys(patch).length > 0) {
+      await auth.updateUser(targetUid, patch);
     }
     const updates: Record<string, unknown> = {
       ...patch,
