@@ -1,8 +1,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../services/notification_service.dart';
 import '../services/app_theme_controller.dart';
+import '../services/notification_service.dart';
 
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key});
