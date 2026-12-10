@@ -2,7 +2,7 @@
 
 Smart Customer adalah prototipe sistem pemantauan pengunjung minimarket. Aplikasi Flutter menampilkan statistik dari Cloud Firestore, sedangkan program Python menggunakan YOLO dan OpenCV untuk mendeteksi orang, memperkirakan jumlah pengunjung yang masuk/keluar, serta mengirimkan data agregat ke Firestore.
 
-> **Status proyek:** login Firebase Authentication, pembacaan dashboard, pengiriman data dari Computer Vision ke Firestore, halaman Riwayat dan Analitik, `flutter analyze`, `flutter test`, dan build web telah diuji pada lingkungan pengembangan. Akurasi penghitungan, uji keamanan menyeluruh, dan ketahanan saat kamera/jaringan terputus masih perlu diuji lebih lanjut.
+> **Status proyek:** fitur inti dan fitur administrasi browser sudah ditambahkan ke branch `main`. Perubahan terbaru pada manajemen pengguna, ekspor CSV, log aktivitas, dan pengaturan peringatan masih harus diuji pada lingkungan lokal serta di-deploy ke Firebase sebelum dipakai. Akurasi penghitungan, uji keamanan menyeluruh, dan ketahanan saat kamera/jaringan terputus juga masih perlu diuji.
 
 ## Fitur
 
@@ -12,7 +12,11 @@ Smart Customer adalah prototipe sistem pemantauan pengunjung minimarket. Aplikas
 - Computer Vision berbasis Ultralytics YOLO, OpenCV, dan ByteTrack.
 - Penghitungan masuk, keluar, dan estimasi pengunjung di dalam toko.
 - Pengiriman statistik agregat ke Firestore; video dan frame mentah tidak dikirim ke Firestore.
-- Riwayat dan Analitik menggunakan snapshot historis yang tersedia di Firestore.
+- Riwayat dan Analitik dengan filter rentang tanggal/status kepadatan serta ekspor CSV.
+- Manajemen akun pengguna pada browser: buat, ubah profil/role, nonaktifkan, aktifkan, dan hapus akun melalui Cloud Function khusus admin.
+- Log aktivitas append-only untuk perubahan akun, pengaturan, reset occupancy, dan perintah kamera.
+- Monitoring browser untuk status aktual kamera/Computer Vision, status perintah kamera, serta heartbeat terakhir.
+- Pengaturan peringatan keramaian dari browser yang diteruskan ke proses Python untuk mengaktifkan/menonaktifkan FCM.
 - Mode Computer Vision operasional berjalan tanpa jendela preview; preview hanya digunakan saat debugging.
 
 ## Arsitektur singkat
@@ -26,7 +30,11 @@ Firebase Admin SDK
   ↓
 Cloud Firestore
   ↓ stream/read
-Flutter Web / Dashboard / Riwayat / Analitik
+Cloud Firestore + Firebase Authentication
+  ↓
+Cloud Functions (manajemen akun admin)
+  ↓
+Flutter Web / Dashboard / Analitik / Riwayat / Pengguna / Log
 ```
 
 Rancangan lengkap arsitektur **online** dan **offline** (termasuk outbox,
@@ -99,17 +107,41 @@ Di Firebase Console untuk proyek `smart-customer-ecc66`:
 
 Aplikasi tidak menyediakan pendaftaran publik untuk membuat peran. Jangan memberikan peran istimewa tanpa verifikasi.
 
-### 3. Firestore Rules
+### 3. Akun administrator pertama
 
-File rules utama adalah `firestore.rules`, yang direferensikan dari `firebase.json`. Untuk memvalidasi dan menerapkan rules, pastikan sudah login ke Firebase CLI dan proyek yang dipilih benar:
+Buat akun pertama melalui **Firebase Authentication → Users**, lalu salin UID akun tersebut. Di Cloud Firestore, buat dokumen `users/{UID}` dengan field:
+
+```json
+{
+  "role": "admin",
+  "disabled": false
+}
+```
+
+Langkah bootstrap ini diperlukan karena halaman manajemen pengguna dan Cloud Function hanya menerima permintaan dari akun yang sudah memiliki role `admin`. Setelah admin pertama tersedia, akun operator/viewer dapat dikelola dari browser.
+
+### 4. Firestore Rules dan Cloud Functions
+
+File rules utama adalah `firestore.rules`, dan fungsi callable `manageUsers` berada di `functions/src/index.ts`. Fungsi berjalan di region `asia-southeast2` dan memverifikasi role admin langsung dari Firestore menggunakan Firebase Admin SDK.
+
+Dari root proyek, jalankan:
 
 ```powershell
 firebase login
 firebase projects:list
-firebase deploy --only firestore:rules --project smart-customer-ecc66
+flutter pub get
+
+cd functions
+npm install
+npm run build
+cd ..
+
+firebase deploy --only functions:manageUsers,firestore:rules --project smart-customer-ecc66
 ```
 
-Deployment mengubah aturan database online. Tinjau `firestore.rules` dan pastikan akun serta dokumen peran pengguna sudah tersedia sebelum deploy. Flutter membaca data sesuai rules; proses Python menggunakan Firebase Admin SDK dan hak akses servernya.
+Perintah tersebut men-deploy fungsi manajemen pengguna beserta Firestore Rules ke proyek Firebase yang dipilih. Pastikan Node.js sesuai dengan versi `engines` pada `functions/package.json`. Deployment mengubah layanan online; periksa target project sebelum menjalankan perintah.
+
+Firestore Rules membatasi log agar hanya dapat dibaca admin dan tidak dapat diedit/dihapus dari aplikasi. Perubahan akun melalui Cloud Function; jangan membuka izin list/write langsung pada koleksi `users`.
 
 ## Menjalankan Computer Vision
 
@@ -246,6 +278,6 @@ Build web lokal menghasilkan file di `build/web`; perintah ini belum memublikasi
 
 ## Status dan pekerjaan lanjutan
 
-Yang telah dilaporkan berhasil diuji dalam lingkungan pengembangan: login admin, penerapan Firestore Rules, pengiriman CV ke Firestore, dashboard real-time saat CV dan browser berjalan bersamaan, halaman Riwayat dan Analitik, `flutter analyze`, tujuh tes Flutter, dan `flutter build web`.
+Fitur manajemen pengguna, filter/ekspor CSV, log aktivitas, monitoring kamera, dan kontrol peringatan telah ditambahkan ke source code. **Fitur baru belum dapat dianggap aktif di Firebase sebelum Cloud Function dan Firestore Rules di-deploy, dependency Flutter dipasang, serta skrip Python lokal diperbarui.** Build dan tes untuk revisi ini juga belum dijalankan pada mesin pengembang.
 
-Pekerjaan berikutnya tetap diperlukan sebelum produksi: uji keamanan menyeluruh, uji koneksi terputus/pemulihan, validasi nilai hitungan, kalibrasi arah kamera, pengujian lintas platform, dan dokumentasi deployment hosting.
+Pekerjaan berikutnya sebelum produksi: jalankan `flutter analyze`, `flutter test`, `flutter build web`, `npm run build` pada folder `functions`, serta `python -m py_compile computer_vision/count_customers.py`; lanjutkan uji role/security, koneksi terputus/pemulihan, akurasi hitungan, dan kalibrasi kamera.
