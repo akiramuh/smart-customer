@@ -88,7 +88,7 @@ service cloud.firestore {
           'name', 'email', 'role', 'active', 'allowedDeviceIds', 'updatedAt'
         ])
         && request.resource.data.role in ['admin', 'operator', 'viewer']
-        && request.resource.data.active is bool
+        && (!('active' in request.resource.data) || request.resource.data.active is bool)
         && (!('allowedDeviceIds' in request.resource.data)
           || request.resource.data.allowedDeviceIds is list);
 
