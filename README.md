@@ -26,15 +26,14 @@ Kamera
   ↓
 Python + OpenCV + YOLO/ByteTrack
   ↓ data agregat
-Firebase Admin SDK
+Firebase Admin SDK (Python)
   ↓
 Cloud Firestore
-  ↓ stream/read
-Cloud Firestore + Firebase Authentication
-  ↓
-Cloud Functions (manajemen akun admin)
-  ↓
-Flutter Web / Dashboard / Analitik / Riwayat / Pengguna / Log
+  ↓ realtime read
+Flutter Web / Mobile
+  ↑
+Firebase Authentication + Cloud Functions
+  (login, role, dan manajemen akun admin)
 ```
 
 Rancangan lengkap arsitektur **online** dan **offline** (termasuk outbox,
