@@ -70,6 +70,8 @@ class ApiService {
               time: _formatHistoryTime(record.timestamp),
               customersInside: record.customersInside,
               densityStatus: record.densityStatus,
+              timestamp: record.timestamp,
+              maxCapacity: record.maxCapacity,
             ),
           )
           .toList(growable: false);
