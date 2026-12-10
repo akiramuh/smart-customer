@@ -107,10 +107,8 @@ Di Firebase Console untuk proyek `smart-customer-ecc66`:
 
 1. Buka **Authentication → Sign-in method**.
 2. Aktifkan penyedia **Email/Password**.
-3. Buat pengguna melalui **Authentication → Users**.
-4. Di Firestore, buat dokumen `users/{UID}` untuk masing-masing pengguna yang diizinkan, dengan field string `role` yang bernilai `admin`, `operator`, atau `viewer`.
 
-Aplikasi tidak menyediakan pendaftaran publik untuk membuat peran. Jangan memberikan peran istimewa tanpa verifikasi.
+Aplikasi tidak menyediakan pendaftaran publik. Buat akun pertama dan role admin mengikuti bagian bootstrap di bawah; akun berikutnya dikelola melalui halaman Pengguna pada browser.
 
 ### 3. Akun administrator pertama
 
