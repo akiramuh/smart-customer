@@ -51,7 +51,7 @@ class _AccountPageState extends State<AccountPage> {
       if (!mounted) return;
       _showSnack(
         error is StateError
-            ? error.message
+            ? error.message.toString()
             : 'Pengaturan notifikasi gagal diperbarui.',
       );
     } finally {
