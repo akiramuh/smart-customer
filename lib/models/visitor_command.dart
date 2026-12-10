@@ -1,29 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 /// Perintah yang dikirim aplikasi Flutter ke proses Computer Vision.
-///
-/// Dokumen ini hidup di koleksi `visitor_commands` dengan id = cameraId.
-/// Proses Python membacanya secara berkala dan menerapkannya ke state RAM-nya,
-/// sehingga perubahan yang dilakukan di aplikasi tidak tertimpa pada publish
-/// berikutnya.
 class VisitorCommand {
-  /// Kapasitas toko yang diinginkan (ditampilkan di dashboard).
   final int? maxCapacity;
-
-  /// Ambang notifikasi FCM ketika occupancy mencapai nilai ini.
   final int? alertThreshold;
-
-  /// Timestamp (epoch milliseconds) dari perintah reset occupancy terakhir.
-  ///
-  /// Nilainya berubah setiap kali pengguna menekan tombol reset. Proses Python
-  /// membandingkan nilai ini dengan yang terakhirSeen; bila berbeda, occupancy
-  /// di-reset ke 0.
   final int? resetOccupancyAt;
-
-  /// Status kamera yang diminta pengguna melalui aplikasi mobile.
   final bool? cameraEnabled;
-
-  /// Waktu dokumen terakhir diperbarui (server timestamp), null jika belum ada.
+  final bool? alertsEnabled;
   final DateTime? updatedAt;
 
   const VisitorCommand({
@@ -31,6 +14,7 @@ class VisitorCommand {
     this.alertThreshold,
     this.resetOccupancyAt,
     this.cameraEnabled,
+    this.alertsEnabled,
     this.updatedAt,
   });
 
@@ -40,6 +24,7 @@ class VisitorCommand {
       alertThreshold: _readInt(data['alertThreshold']),
       resetOccupancyAt: _readInt(data['resetOccupancyAt']),
       cameraEnabled: _readBool(data['cameraEnabled']),
+      alertsEnabled: _readBool(data['alertsEnabled']),
       updatedAt: _readTime(data['updatedAt']),
     );
   }
@@ -62,20 +47,18 @@ class VisitorCommand {
     int? alertThreshold,
     int? resetOccupancyAt,
     bool? cameraEnabled,
+    bool? alertsEnabled,
   }) {
     return VisitorCommand(
       maxCapacity: maxCapacity ?? this.maxCapacity,
       alertThreshold: alertThreshold ?? this.alertThreshold,
       resetOccupancyAt: resetOccupancyAt ?? this.resetOccupancyAt,
       cameraEnabled: cameraEnabled ?? this.cameraEnabled,
+      alertsEnabled: alertsEnabled ?? this.alertsEnabled,
       updatedAt: updatedAt,
     );
   }
 
-  /// Identitas perintah reset: nilai berbeda berarti perintah baru.
-  ///
-  /// `null` berarti belum ada perintah reset, dan dianggap sama dengan
-  /// apa pun yang belum pernah ada.
   int get resetKey => resetOccupancyAt ?? 0;
 
   @override
@@ -84,10 +67,16 @@ class VisitorCommand {
         other.maxCapacity == maxCapacity &&
         other.alertThreshold == alertThreshold &&
         other.resetOccupancyAt == resetOccupancyAt &&
-        other.cameraEnabled == cameraEnabled;
+        other.cameraEnabled == cameraEnabled &&
+        other.alertsEnabled == alertsEnabled;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(maxCapacity, alertThreshold, resetOccupancyAt, cameraEnabled);
+  int get hashCode => Object.hash(
+        maxCapacity,
+        alertThreshold,
+        resetOccupancyAt,
+        cameraEnabled,
+        alertsEnabled,
+      );
 }
