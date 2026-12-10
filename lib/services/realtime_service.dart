@@ -1,7 +1,16 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/customer_stats.dart';
+
+class CustomerChartPoint {
+  const CustomerChartPoint({
+    required this.timestamp,
+    required this.visitors,
+  });
+
+  final DateTime? timestamp;
+  final double visitors;
+}
 
 class RealtimeService {
   RealtimeService({
@@ -58,8 +67,8 @@ class RealtimeService {
     });
   }
 
-  // Mengambil riwayat jumlah pengunjung untuk grafik.
-  Stream<List<double>> watchChartValues() {
+  // Mengambil 24 snapshot terakhir beserta timestamp untuk grafik dashboard.
+  Stream<List<CustomerChartPoint>> watchChartPoints() {
     return _collection
         .orderBy('timestamp', descending: true)
         .limit(24)
@@ -71,12 +80,18 @@ class RealtimeService {
         final data = doc.data();
         final value = data['jumlahDiDalam'];
 
-        if (value is num) {
-          return value.toDouble();
-        }
-
-        return 0.0;
+        return CustomerChartPoint(
+          timestamp: _readTime(data['timestamp']),
+          visitors: value is num ? value.toDouble() : 0,
+        );
       }).toList();
     });
+  }
+
+  // Tetap disediakan agar pemanggil lama yang hanya membutuhkan angka tidak rusak.
+  Stream<List<double>> watchChartValues() {
+    return watchChartPoints().map(
+      (points) => points.map((point) => point.visitors).toList(),
+    );
   }
 }
