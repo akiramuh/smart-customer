@@ -457,12 +457,18 @@ def main() -> None:
                     alerts_enabled = new_alerts_enabled
                     if not alerts_enabled:
                         alert_pending = False
+                    elif current_inside >= alert_threshold:
+                        # If notifications are enabled while the store is already
+                        # crowded, send one alert instead of waiting for another entry.
+                        alert_pending = True
                 if new_capacity != max_capacity:
                     max_capacity = new_capacity
                     publisher.max_capacity = max_capacity
                     count_changed = True
                 if new_threshold != alert_threshold:
                     alert_threshold = new_threshold
+                    if alerts_enabled:
+                        alert_pending = current_inside >= alert_threshold
                     count_changed = True
                 if reset_requested:
                     current_inside = 0
