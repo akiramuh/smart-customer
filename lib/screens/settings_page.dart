@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/visitor_command.dart';
 import '../services/command_service.dart';
+import '../services/activity_log_service.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, this.commandService});
@@ -31,7 +33,9 @@ class _SettingsPageState extends State<SettingsPage> {
   int _maxCapacity = defaultMaxCapacity;
   int _alertThreshold = defaultAlertThreshold;
   bool _loading = true;
-  bool _notificationsEnabled = true;
+  bool _alertsEnabled = true;
+  bool _updatingAlerts = false;
+  String? _role;
   bool _signingOut = false;
 
   @override
@@ -43,6 +47,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _loading = false;
       return;
     }
+    _loadRole();
     _subscription = _service!
         .watchCommand(CommandService.defaultCameraId)
         .handleError((Object _) {
@@ -53,9 +58,24 @@ class _SettingsPageState extends State<SettingsPage> {
           setState(() {
             _maxCapacity = command?.maxCapacity ?? defaultMaxCapacity;
             _alertThreshold = command?.alertThreshold ?? defaultAlertThreshold;
+            _alertsEnabled = command?.alertsEnabled ?? true;
             _loading = false;
           });
         });
+  }
+
+  Future<void> _loadRole() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      if (mounted) setState(() => _role = snapshot.data()?['role'] as String?);
+    } catch (_) {
+      if (mounted) setState(() => _role = null);
+    }
   }
 
   CommandService? _createDefaultService() {
@@ -73,7 +93,10 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// True bila perintah boleh ditulis (layanan tersedia & data sudah termuat).
-  bool get _canEdit => _service != null && !_loading;
+  bool get _canEdit =>
+      _service != null &&
+      !_loading &&
+      (_role == 'admin' || _role == 'operator');
 
   Future<void> _editCapacity() async {
     final value = await _showNumberDialog(
@@ -89,6 +112,11 @@ class _SettingsPageState extends State<SettingsPage> {
       await service.setMaxCapacity(CommandService.defaultCameraId, value);
       if (!mounted) return;
       setState(() => _maxCapacity = value);
+      await ActivityLogService().log(
+        action: 'settings.capacity.updated',
+        description: 'Kapasitas maksimum diubah menjadi $value orang.',
+        metadata: {'maxCapacity': value},
+      );
       _showSnack('Kapasitas maksimum diubah menjadi $value orang.');
     } catch (_) {
       _showSnack('Gagal menyimpan kapasitas maksimum.');
@@ -107,6 +135,11 @@ class _SettingsPageState extends State<SettingsPage> {
       await _service!.setAlertThreshold(CommandService.defaultCameraId, value);
       if (!mounted) return;
       setState(() => _alertThreshold = value);
+      await ActivityLogService().log(
+        action: 'settings.threshold.updated',
+        description: 'Ambang notifikasi diubah menjadi $value orang.',
+        metadata: {'alertThreshold': value},
+      );
       _showSnack('Ambang notifikasi diubah menjadi $value orang.');
     } catch (_) {
       _showSnack('Gagal menyimpan ambang notifikasi.');
@@ -137,9 +170,43 @@ class _SettingsPageState extends State<SettingsPage> {
 
     try {
       await _service!.requestOccupancyReset(CommandService.defaultCameraId);
-      _showSnack('Permintaan reset dikirim ke sensor.');
+      await ActivityLogService().log(
+        action: 'visitor.occupancy.reset',
+        description: 'Permintaan reset jumlah pengunjung dikirim.',
+        metadata: {'cameraId': CommandService.defaultCameraId},
+      );
+      _showSnack('Permintaan reset dikirim ke kamera.');
     } catch (_) {
       _showSnack('Gagal mengirim permintaan reset.');
+    }
+  }
+
+  Future<void> _changeAlertsEnabled(bool enabled) async {
+    if (!_canEdit || _updatingAlerts) return;
+    setState(() => _updatingAlerts = true);
+    try {
+      await _service!.setAlertsEnabled(
+        CommandService.defaultCameraId,
+        enabled,
+      );
+      await ActivityLogService().log(
+        action: 'settings.alerts.updated',
+        description: enabled
+            ? 'Peringatan keramaian diaktifkan.'
+            : 'Peringatan keramaian dinonaktifkan.',
+        metadata: {'alertsEnabled': enabled},
+      );
+      if (!mounted) return;
+      setState(() => _alertsEnabled = enabled);
+      _showSnack(
+        enabled
+            ? 'Peringatan keramaian diaktifkan.'
+            : 'Peringatan keramaian dinonaktifkan.',
+      );
+    } catch (_) {
+      if (mounted) _showSnack('Gagal mengubah pengaturan peringatan.');
+    } finally {
+      if (mounted) setState(() => _updatingAlerts = false);
     }
   }
 
@@ -262,14 +329,22 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: Text('Administrator'),
           ),
           ListTile(
-            leading: const Icon(Icons.notifications),
-            title: const Text('Notifikasi'),
-            trailing: Switch(
-              value: _notificationsEnabled,
-              onChanged: (value) {
-                setState(() => _notificationsEnabled = value);
-              },
+            leading: const Icon(Icons.notifications_active_outlined),
+            title: const Text('Peringatan Keramaian'),
+            subtitle: const Text(
+              'Izinkan Computer Vision mengirim peringatan FCM saat jumlah orang mencapai ambang.',
+              style: TextStyle(color: _muted),
             ),
+            trailing: _updatingAlerts
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Switch.adaptive(
+                    value: _alertsEnabled,
+                    onChanged: _canEdit ? _changeAlertsEnabled : null,
+                  ),
           ),
 
           const _SectionHeader('Ambang Batas'),
