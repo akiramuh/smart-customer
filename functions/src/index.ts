@@ -1,32 +1,185 @@
-/**
- * Import function triggers from their respective submodules:
- *
- * import {onCall} from "firebase-functions/v2/https";
- * import {onDocumentWritten} from "firebase-functions/v2/firestore";
- *
- * See a full list of supported triggers at https://firebase.google.com/docs/functions
- */
-
 import {setGlobalOptions} from "firebase-functions";
-// import {onRequest} from "firebase-functions/https";
-// import * as logger from "firebase-functions/logger";
+import {onCall, HttpsError} from "firebase-functions/v2/https";
+import {initializeApp} from "firebase-admin/app";
+import {getAuth, UserRecord} from "firebase-admin/auth";
+import {FieldValue, getFirestore} from "firebase-admin/firestore";
 
-// Start writing functions
-// https://firebase.google.com/docs/functions/typescript
-
-// For cost control, you can set the maximum number of containers that can be
-// running at the same time. This helps mitigate the impact of unexpected
-// traffic spikes by instead downgrading performance. This limit is a
-// per-function limit. You can override the limit for each function using the
-// `maxInstances` option in the function's options, e.g.
-// `onRequest({ maxInstances: 5 }, (req, res) => { ... })`.
-// NOTE: setGlobalOptions does not apply to functions using the v1 API. V1
-// functions should each use functions.runWith({ maxInstances: 10 }) instead.
-// In the v1 API, each function can only serve one request per container, so
-// this will be the maximum concurrent request count.
+initializeApp();
 setGlobalOptions({maxInstances: 10});
 
-// export const helloWorld = onRequest((request, response) => {
-//   logger.info("Hello logs!", {structuredData: true});
-//   response.send("Hello from Firebase!");
-// });
+const REGION = "asia-southeast2";
+const ALLOWED_ROLES = new Set(["admin", "operator", "viewer"]);
+
+type CallableData = Record<string, unknown>;
+
+function readString(data: CallableData, key: string, required = false): string | undefined {
+  const value = data[key];
+  if (typeof value !== "string") {
+    if (required) throw new HttpsError("invalid-argument", key + " wajib diisi.");
+    return undefined;
+  }
+  const normalized = value.trim();
+  if (required && normalized.length === 0) {
+    throw new HttpsError("invalid-argument", key + " wajib diisi.");
+  }
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+function readRole(value: unknown): string {
+  if (typeof value !== "string" || !ALLOWED_ROLES.has(value)) {
+    throw new HttpsError("invalid-argument", "Role harus admin, operator, atau viewer.");
+  }
+  return value;
+}
+
+async function requireAdmin(uid: string): Promise<void> {
+  const snapshot = await getFirestore().collection("users").doc(uid).get();
+  if (snapshot.data()?.role !== "admin") {
+    throw new HttpsError("permission-denied", "Hanya administrator yang dapat mengelola pengguna.");
+  }
+}
+
+async function audit(
+  uid: string,
+  email: string | undefined,
+  action: string,
+  description: string,
+  metadata: Record<string, unknown> = {},
+): Promise<void> {
+  await getFirestore().collection("activity_logs").add({
+    actorUid: uid,
+    actorEmail: email ?? null,
+    actorRole: "admin",
+    action,
+    description,
+    metadata,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+}
+
+function userPayload(user: UserRecord, roleData: FirebaseFirestore.DocumentData | undefined) {
+  return {
+    uid: user.uid,
+    email: user.email ?? "",
+    displayName: user.displayName ?? "",
+    disabled: user.disabled,
+    role: typeof roleData?.role === "string" ? roleData.role : "belum_diatur",
+    lastSignInTime: user.metadata.lastSignInTime ?? null,
+    creationTime: user.metadata.creationTime ?? null,
+  };
+}
+
+export const manageUsers = onCall({region: REGION}, async (request) => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Silakan login terlebih dahulu.");
+  }
+
+  const actorUid = request.auth.uid;
+  await requireAdmin(actorUid);
+
+  const data = (request.data ?? {}) as CallableData;
+  const action = readString(data, "action", true)!;
+  const db = getFirestore();
+  const auth = getAuth();
+
+  if (action === "list") {
+    const page = await auth.listUsers(1000);
+    const roleSnapshots = await db.getAll(
+      ...page.users.map((user) => db.collection("users").doc(user.uid)),
+    );
+    const roleByUid = new Map<string, FirebaseFirestore.DocumentData>();
+    for (let i = 0; i < page.users.length; i += 1) {
+      roleByUid.set(page.users[i].uid, roleSnapshots[i].data() ?? {});
+    }
+
+    const users = page.users
+      .map((user) => userPayload(user, roleByUid.get(user.uid)))
+      .sort((a, b) => a.email.localeCompare(b.email));
+
+    return {users, truncated: Boolean(page.pageToken)};
+  }
+
+  if (action === "create") {
+    const email = readString(data, "email", true)!;
+    const password = readString(data, "password", true)!;
+    const displayName = readString(data, "displayName") ?? "";
+    const role = readRole(data.role);
+    if (password.length < 8) {
+      throw new HttpsError("invalid-argument", "Password minimal 8 karakter.");
+    }
+
+    const user = await auth.createUser({email, password, displayName, disabled: false});
+    try {
+      await db.collection("users").doc(user.uid).set({
+        email,
+        displayName,
+        role,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+        createdBy: actorUid,
+      });
+    } catch (error) {
+      await auth.deleteUser(user.uid);
+      throw error;
+    }
+
+    await audit(actorUid, request.auth.token.email, "user.created",
+      "Akun pengguna baru dibuat.", {targetUid: user.uid, email, role});
+    return {success: true, uid: user.uid};
+  }
+
+  const targetUid = readString(data, "uid", true)!;
+  if (targetUid === actorUid && ["delete", "setDisabled"].includes(action)) {
+    throw new HttpsError("failed-precondition", "Administrator tidak dapat menonaktifkan atau menghapus akunnya sendiri.");
+  }
+
+  const targetRef = db.collection("users").doc(targetUid);
+
+  if (action === "update") {
+    const patch: {email?: string; displayName?: string} = {};
+    const email = readString(data, "email");
+    const displayName = readString(data, "displayName");
+    const role = data.role === undefined ? undefined : readRole(data.role);
+    if (email !== undefined) patch.email = email;
+    if (displayName !== undefined) patch.displayName = displayName;
+    if (Object.keys(patch).length === 0 && role === undefined) {
+      throw new HttpsError("invalid-argument", "Tidak ada perubahan pengguna.");
+    }
+    await auth.updateUser(targetUid, patch);
+    const updates: Record<string, unknown> = {
+      ...patch,
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    if (role !== undefined) updates.role = role;
+    await targetRef.set(updates, {merge: true});
+    await audit(actorUid, request.auth.token.email, "user.updated",
+      "Data atau role pengguna diperbarui.", {targetUid, role: role ?? null});
+    return {success: true};
+  }
+
+  if (action === "setDisabled") {
+    if (typeof data.disabled !== "boolean") {
+      throw new HttpsError("invalid-argument", "Status disabled harus boolean.");
+    }
+    await auth.updateUser(targetUid, {disabled: data.disabled});
+    await targetRef.set({
+      disabled: data.disabled,
+      updatedAt: FieldValue.serverTimestamp(),
+    }, {merge: true});
+    await audit(actorUid, request.auth.token.email,
+      data.disabled ? "user.disabled" : "user.enabled",
+      data.disabled ? "Akun pengguna dinonaktifkan." : "Akun pengguna diaktifkan kembali.",
+      {targetUid});
+    return {success: true};
+  }
+
+  if (action === "delete") {
+    await auth.deleteUser(targetUid);
+    await targetRef.delete();
+    await audit(actorUid, request.auth.token.email, "user.deleted",
+      "Akun pengguna dihapus.", {targetUid});
+    return {success: true};
+  }
+
+  throw new HttpsError("invalid-argument", "Aksi pengelolaan pengguna tidak dikenal.");
+});
