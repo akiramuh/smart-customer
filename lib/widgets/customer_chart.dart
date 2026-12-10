@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../services/realtime_service.dart';
@@ -50,11 +48,11 @@ class CustomerChart extends StatelessWidget {
         }
 
         final latest = values.last;
-        final highest = values.reduce(math.max);
-        final lowest = values.reduce(math.min);
+        final highest = values.reduce((a, b) => a > b ? a : b);
+        final lowest = values.reduce((a, b) => a < b ? a : b);
         final average =
             values.reduce((total, value) => total + value) / values.length;
-        final observedMax = math.max(maxValue, highest);
+        final observedMax = maxValue > highest ? maxValue : highest;
         final chartMax = observedMax <= 0 ? 1.0 : observedMax;
 
         return Container(
