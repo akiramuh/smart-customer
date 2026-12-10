@@ -29,15 +29,21 @@ Future<void> firebaseMessagingBackgroundHandler(
 
 class NotificationService {
   static bool _initialized = false;
+  static bool _foregroundListenerRegistered = false;
+
+  /// Saat ini push notification hanya dikonfigurasi untuk Android.
+  static bool get isSupported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Preferensi auto-init FCM disimpan oleh SDK dan bertahan setelah aplikasi
+  /// ditutup atau perangkat dinyalakan ulang.
+  static bool get notificationsEnabled {
+    if (!isSupported) return false;
+    return FirebaseMessaging.instance.isAutoInitEnabled;
+  }
 
   static Future<void> initialize() async {
-    // This app intentionally supports push notifications on Android only.
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      debugPrint('Notifikasi hanya diaktifkan pada Android.');
-      return;
-    }
-
-    if (_initialized) return;
+    if (!isSupported || _initialized) return;
 
     const initializationSettings = InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
@@ -52,52 +58,90 @@ class NotificationService {
             AndroidFlutterLocalNotificationsPlugin>()
         ?.createNotificationChannel(notificationChannel);
 
-    final settings = await FirebaseMessaging.instance.requestPermission(
+    final messaging = FirebaseMessaging.instance;
+
+    // Jangan meminta izin lagi bila pengguna sebelumnya sudah mematikan
+    // notifikasi dari dalam aplikasi.
+    if (messaging.isAutoInitEnabled) {
+      final settings = await messaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+
+      final authorized =
+          settings.authorizationStatus == AuthorizationStatus.authorized ||
+          settings.authorizationStatus == AuthorizationStatus.provisional;
+
+      if (authorized) {
+        await messaging.subscribeToTopic(smartCustomerAlertTopic);
+      } else {
+        // Simpan status nonaktif agar aplikasi tidak terus meminta izin
+        // setiap kali dibuka. Pengguna dapat mengaktifkannya kembali dari Akun.
+        await messaging.setAutoInitEnabled(false);
+      }
+    }
+
+    if (!_foregroundListenerRegistered) {
+      FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
+        final notification = message.notification;
+        if (notification == null) return;
+
+        await localNotifications.show(
+          id: notification.hashCode,
+          title: notification.title ?? 'Smart Customer',
+          body: notification.body ?? '',
+          notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails(
+              smartCustomerAlertTopic,
+              'Notifikasi Smart Customer',
+              channelDescription:
+                  'Notifikasi ketika minimarket mencapai ambang ramai.',
+              importance: Importance.max,
+              priority: Priority.high,
+              playSound: true,
+            ),
+          ),
+        );
+      });
+      _foregroundListenerRegistered = true;
+    }
+
+    _initialized = true;
+  }
+
+  /// Mengaktifkan atau menonaktifkan notifikasi pada perangkat ini.
+  static Future<void> setNotificationsEnabled(bool enabled) async {
+    if (!isSupported) {
+      throw UnsupportedError('Notifikasi hanya tersedia pada aplikasi Android.');
+    }
+
+    final messaging = FirebaseMessaging.instance;
+
+    if (!enabled) {
+      await messaging.unsubscribeFromTopic(smartCustomerAlertTopic);
+      await messaging.setAutoInitEnabled(false);
+      return;
+    }
+
+    final settings = await messaging.requestPermission(
       alert: true,
       badge: true,
       sound: true,
     );
 
-    debugPrint(
-      'Status izin notifikasi: ${settings.authorizationStatus}',
-    );
+    final authorized =
+        settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional;
 
-    if (settings.authorizationStatus != AuthorizationStatus.authorized) {
-      debugPrint(
-        'Izin notifikasi belum diaktifkan; perangkat belum subscribe FCM topic.',
+    if (!authorized) {
+      await messaging.setAutoInitEnabled(false);
+      throw StateError(
+        'Izin notifikasi belum diberikan. Periksa izin notifikasi di pengaturan perangkat.',
       );
-      return;
     }
 
-    // All authorized Android team devices subscribed to this topic will receive
-    // crowd alerts from the Python Firebase Admin SDK.
-    await FirebaseMessaging.instance.subscribeToTopic(smartCustomerAlertTopic);
-    debugPrint('Berhasil subscribe FCM topic: $smartCustomerAlertTopic');
-
-    // Android displays notification payloads automatically while app is in the
-    // background. While foregrounded, show it as a local notification.
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
-      final notification = message.notification;
-      if (notification == null) return;
-
-      await localNotifications.show(
-        id: notification.hashCode,
-        title: notification.title ?? 'Smart Customer',
-        body: notification.body ?? '',
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            smartCustomerAlertTopic,
-            'Notifikasi Smart Customer',
-            channelDescription:
-                'Notifikasi ketika minimarket mencapai ambang ramai.',
-            importance: Importance.max,
-            priority: Priority.high,
-            playSound: true,
-          ),
-        ),
-      );
-    });
-
-    _initialized = true;
+    await messaging.setAutoInitEnabled(true);
+    await messaging.subscribeToTopic(smartCustomerAlertTopic);
   }
 }
