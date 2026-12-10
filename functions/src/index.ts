@@ -57,6 +57,22 @@ async function audit(
   });
 }
 
+async function requireAnotherAdmin(
+  db: FirebaseFirestore.Firestore,
+  targetUid: string,
+): Promise<void> {
+  const target = await db.collection("users").doc(targetUid).get();
+  if (target.data()?.role !== "admin") return;
+
+  const admins = await db.collection("users").where("role", "==", "admin").get();
+  if (admins.size <= 1) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Aksi ditolak karena sistem harus memiliki setidaknya satu akun admin aktif.",
+    );
+  }
+}
+
 function userPayload(user: UserRecord, roleData: FirebaseFirestore.DocumentData | undefined) {
   return {
     uid: user.uid,
@@ -148,7 +164,12 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     if (Object.keys(patch).length === 0 && role === undefined) {
       throw new HttpsError("invalid-argument", "Tidak ada perubahan pengguna.");
     }
-    await auth.updateUser(targetUid, patch);
+    if (Object.keys(patch).length > 0) {
+      await auth.updateUser(targetUid, patch);
+    }
+    if (role !== undefined && role !== "admin") {
+      await requireAnotherAdmin(db, targetUid);
+    }
     const updates: Record<string, unknown> = {
       ...patch,
       updatedAt: FieldValue.serverTimestamp(),
@@ -164,6 +185,9 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     if (typeof data.disabled !== "boolean") {
       throw new HttpsError("invalid-argument", "Status disabled harus boolean.");
     }
+    if (data.disabled) {
+      await requireAnotherAdmin(db, targetUid);
+    }
     await auth.updateUser(targetUid, {disabled: data.disabled});
     await targetRef.set({
       disabled: data.disabled,
@@ -177,6 +201,7 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
   }
 
   if (action === "delete") {
+    await requireAnotherAdmin(db, targetUid);
     await auth.deleteUser(targetUid);
     await targetRef.delete();
     await audit(actorUid, request.auth.token.email, "user.deleted",
