@@ -789,6 +789,7 @@ class _ActivityCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final iconAccent = Color.lerp(accent, Colors.white, isDark ? 0.42 : 0)!;
 
     return Container(
       padding: const EdgeInsets.all(15),
@@ -806,7 +807,7 @@ class _ActivityCard extends StatelessWidget {
               color: isDark ? accent.withValues(alpha: 0.18) : background,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, color: accent, size: 20),
+            child: Icon(icon, color: iconAccent, size: 20),
           ),
           const SizedBox(height: 13),
           Text(
@@ -847,7 +848,10 @@ class _SystemStatusRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final color = active ? const Color(0xFF16824B) : const Color(0xFFB54708);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final color = active
+        ? (isDark ? const Color(0xFF6EE7B7) : const Color(0xFF16824B))
+        : (isDark ? const Color(0xFFFFC078) : const Color(0xFFB54708));
 
     return Row(
       children: [
@@ -1105,7 +1109,7 @@ class _CameraControlCardState extends State<_CameraControlCard> {
               statusColor = const Color(0xFF15803D);
             } else if (isSettled && !requestedEnabled) {
               statusText = 'Kamera dimatikan';
-              statusColor = const Color(0xFF667085);
+              statusColor = colors.onSurfaceVariant;
             } else if (requestedEnabled) {
               statusText = 'Mengaktifkan kamera...';
               statusColor = const Color(0xFFB54708);
