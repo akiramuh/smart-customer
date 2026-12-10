@@ -356,6 +356,10 @@ class _ChartMetric extends StatelessWidget {
   final String unit;
   final bool highlight;
 
+  static const _ink = Color(0xFF152033);
+  static const _muted = Color(0xFF657184);
+  static const _blue = Color(0xFF175CD3);
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -421,6 +425,8 @@ class _ChartLegend extends StatelessWidget {
   final Color color;
   final String label;
   final bool dashed;
+
+  static const _muted = Color(0xFF657184);
 
   @override
   Widget build(BuildContext context) {
