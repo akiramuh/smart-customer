@@ -16,6 +16,14 @@ void main() {
       expect(command.cameraEnabled, isNull);
     });
 
+    test('reads the persisted crowd-alert preference', () {
+      final disabled = VisitorCommand.fromMap({'alertsEnabled': false});
+      final enabled = VisitorCommand.fromMap({'alertsEnabled': true});
+
+      expect(disabled.alertsEnabled, isFalse);
+      expect(enabled.alertsEnabled, isTrue);
+    });
+
     test('parses a camera OFF command', () {
       final command = VisitorCommand.fromMap({
         'cameraEnabled': false,
