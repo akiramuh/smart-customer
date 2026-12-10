@@ -1,4 +1,3 @@
-
 rules_version = '2';
 
 service cloud.firestore {
@@ -18,16 +17,15 @@ service cloud.firestore {
         ).data.role in allowedRoles;
     }
 
-    // Pengguna hanya boleh membaca dokumen role miliknya sendiri.
-    // Perubahan role harus dilakukan administrator tepercaya.
+    // Pengguna hanya dapat membaca dokumen role miliknya sendiri.
+    // Daftar pengguna dan perubahan role dilakukan melalui Cloud Function
+    // yang memverifikasi role admin menggunakan Firebase Admin SDK.
     match /users/{userId} {
       allow get: if signedIn() && request.auth.uid == userId;
       allow list: if false;
       allow create, update, delete: if false;
     }
 
-    // Flutter hanya membaca data; penulisan dilakukan oleh proses
-    // server Computer Vision menggunakan Firebase Admin SDK.
     match /visitor_activity/{documentId} {
       allow read: if hasApprovedRole(['admin', 'operator', 'viewer']);
       allow create, update, delete: if false;
@@ -38,16 +36,24 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // Perintah aplikasi (ubah ambang batas, reset hitungan, dan kontrol kamera).
-    // Ditulis oleh aplikasi Flutter dan dibaca/dikerjakan oleh proses Computer
-    // Vision. Hanya admin dan operator yang boleh mengubah; viewer hanya baca.
     match /visitor_commands/{documentId} {
       allow read: if hasApprovedRole(['admin', 'operator', 'viewer']);
       allow create, update: if hasApprovedRole(['admin', 'operator']);
       allow delete: if false;
     }
 
-    // Tolak akses terhadap koleksi lain yang belum diizinkan.
+    // Audit trail hanya dapat dibaca administrator. Admin/operator boleh
+    // menambahkan log milik sesi sendiri; log tidak dapat diubah/dihapus.
+    match /activity_logs/{logId} {
+      allow get, list: if hasApprovedRole(['admin']);
+      allow create: if hasApprovedRole(['admin', 'operator'])
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.action is string
+        && request.resource.data.description is string
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
