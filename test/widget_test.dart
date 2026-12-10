@@ -3,10 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:smart_customer_flutter/models/customer_stats.dart';
 import 'package:smart_customer_flutter/models/visitor_command.dart';
-import 'package:smart_customer_flutter/screens/settings_page.dart';
+import 'package:smart_customer_flutter/screens/account_page.dart';
 
 void main() {
-
   group('VisitorCommand camera control', () {
     test('cameraEnabled remains unset for existing command documents', () {
       final command = VisitorCommand.fromMap({
@@ -86,9 +85,12 @@ void main() {
     });
   });
 
-  testWidgets('SettingsPage menampilkan judul', (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
-    expect(find.text('Pengaturan'), findsOneWidget);
-    expect(find.text('Profil Admin'), findsOneWidget);
+  testWidgets('AccountPage menampilkan kontrol notifikasi dan keluar akun',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: AccountPage()));
+
+    expect(find.text('Akun'), findsOneWidget);
+    expect(find.text('Notifikasi'), findsOneWidget);
+    expect(find.text('Keluar Akun'), findsOneWidget);
   });
 }
