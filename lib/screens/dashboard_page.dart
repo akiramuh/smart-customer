@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../models/customer_stats.dart';
 import '../models/visitor_command.dart';
 import '../services/command_service.dart';
+import '../services/activity_log_service.dart';
 import '../services/realtime_service.dart';
 import '../widgets/customer_chart.dart';
 
@@ -424,7 +425,169 @@ class _DesktopDashboardContent extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 16),
+        _CameraMonitoringCard(
+          actualCameraOnline: sensorActive,
+          dataIsStale: stale,
+          lastUpdate: lastUpdate,
+        ),
       ],
+    );
+  }
+}
+
+class _CameraMonitoringCard extends StatelessWidget {
+  const _CameraMonitoringCard({
+    required this.actualCameraOnline,
+    required this.dataIsStale,
+    required this.lastUpdate,
+  });
+
+  final bool actualCameraOnline;
+  final bool dataIsStale;
+  final String lastUpdate;
+
+  static final Stream<VisitorCommand?> _commands =
+      CommandService().watchCommand(CommandService.defaultCameraId);
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<VisitorCommand?>(
+      stream: _commands,
+      builder: (context, snapshot) {
+        final requestedOn = snapshot.data?.cameraEnabled ?? true;
+        final active = actualCameraOnline && !dataIsStale;
+        final statusColor = active
+            ? const Color(0xFF16824B)
+            : const Color(0xFFB54708);
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFEEF1F5)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.videocam_outlined,
+                    color: Color(0xFF175CD3),
+                    size: 22,
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'Monitoring Kamera & Computer Vision',
+                      style: TextStyle(
+                        color: Color(0xFF152033),
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.09),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      active ? 'ONLINE' : 'OFFLINE',
+                      style: TextStyle(
+                        color: statusColor,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 28,
+                runSpacing: 12,
+                children: [
+                  _CameraInfoItem(
+                    label: 'ID kamera',
+                    value: CommandService.defaultCameraId,
+                  ),
+                  _CameraInfoItem(
+                    label: 'Status aktual',
+                    value: active
+                        ? 'Kamera dan proses deteksi aktif'
+                        : 'Tidak ada heartbeat kamera terbaru',
+                  ),
+                  _CameraInfoItem(
+                    label: 'Perintah terakhir',
+                    value: requestedOn ? 'Kamera diminta ON' : 'Kamera diminta OFF',
+                  ),
+                  _CameraInfoItem(
+                    label: 'Heartbeat Firestore',
+                    value: lastUpdate,
+                  ),
+                ],
+              ),
+              if (snapshot.hasError)
+                const Padding(
+                  padding: EdgeInsets.only(top: 10),
+                  child: Text(
+                    'Status perintah kamera tidak dapat dibaca.',
+                    style: TextStyle(color: Color(0xFFB42318), fontSize: 12),
+                  ),
+                ),
+              if (!dataIsStale && requestedOn != actualCameraOnline)
+                const Padding(
+                  padding: EdgeInsets.only(top: 10),
+                  child: Text(
+                    'Status perintah dan status aktual belum sama. Komputer mungkin sedang membuka kamera atau memerlukan pemeriksaan.',
+                    style: TextStyle(color: Color(0xFFB54708), fontSize: 12),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _CameraInfoItem extends StatelessWidget {
+  const _CameraInfoItem({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 220,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label.toUpperCase(),
+            style: const TextStyle(
+              color: Color(0xFF98A2B3),
+              fontSize: 9,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.6,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: const TextStyle(
+              color: Color(0xFF344054),
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -840,6 +1003,16 @@ class _CameraControlCardState extends State<_CameraControlCard> {
       await CommandService().setCameraEnabled(
         CommandService.defaultCameraId,
         enabled,
+      );
+      await ActivityLogService().log(
+        action: 'camera.command.updated',
+        description: enabled
+            ? 'Perintah mengaktifkan kamera dikirim dari aplikasi mobile.'
+            : 'Perintah mematikan kamera dikirim dari aplikasi mobile.',
+        metadata: {
+          'cameraId': CommandService.defaultCameraId,
+          'cameraEnabled': enabled,
+        },
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
