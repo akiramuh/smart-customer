@@ -5,11 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'auth/auth_gate.dart';
 import 'firebase_options.dart';
-import 'screens/analytics_page.dart';
-import 'screens/dashboard_page.dart';
-import 'screens/history_page.dart';
 import 'screens/main_navigation.dart';
-import 'screens/settings_page.dart';
 import 'services/notification_service.dart';
 
 Future<void> main() async {
@@ -30,8 +26,7 @@ Future<void> main() async {
     } catch (error, stackTrace) {
       debugPrint('Inisialisasi notifikasi Android gagal: $error');
       debugPrintStack(stackTrace: stackTrace);
-      // Do not prevent the rest of Smart Customer from starting if notifications
-      // cannot initialize (e.g. permission or FCM configuration issue).
+      // Smart Customer tetap dapat dibuka meskipun notifikasi gagal dimulai.
     }
   }
 
@@ -53,14 +48,10 @@ class SmartCustomerApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF1565C0),
         ),
-        scaffoldBackgroundColor: const Color(0xFFF4F7FB),
+        scaffoldBackgroundColor: const Color(0xFFF5F7FB),
       ),
       routes: {
         '/': (_) => _protected(const MainNavigation()),
-        '/dashboard': (_) => _protected(const DashboardPage()),
-        '/analytics': (_) => _protected(const AnalyticsPage()),
-        '/history': (_) => _protected(const HistoryPage()),
-        '/settings': (_) => _protected(const SettingsPage()),
       },
       initialRoute: '/',
     );
