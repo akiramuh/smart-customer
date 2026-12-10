@@ -5,7 +5,6 @@ import 'analytics_page.dart';
 import 'dashboard_page.dart';
 import 'history_page.dart';
 import 'settings_page.dart';
-import 'users_page.dart';
 import 'activity_log_page.dart';
 
 class MainNavigation extends StatefulWidget {
@@ -29,7 +28,6 @@ class _MainNavigationState extends State<MainNavigation> {
     AnalyticsPage(),
     HistoryPage(),
     SettingsPage(),
-    UsersPage(),
     ActivityLogPage(),
   ];
 
@@ -144,11 +142,6 @@ class _MainNavigationState extends State<MainNavigation> {
                           icon: Icon(Icons.settings_outlined),
                           selectedIcon: Icon(Icons.settings_rounded),
                           label: Text('Pengaturan'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.people_outline_rounded),
-                          selectedIcon: Icon(Icons.people_rounded),
-                          label: Text('Pengguna'),
                         ),
                         NavigationRailDestination(
                           icon: Icon(Icons.history_toggle_off_rounded),
