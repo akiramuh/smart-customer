@@ -7,6 +7,7 @@ Smart Customer adalah prototipe sistem pemantauan pengunjung minimarket. Aplikas
 ## Fitur
 
 - Login pengguna melalui Firebase Authentication (Email/Password).
+- Preferensi tema mobile: Terang, Gelap, atau Otomatis mengikuti pengaturan tampilan perangkat; pilihan disimpan secara lokal.
 - Akses baca Firestore berdasarkan peran pengguna (`admin`, `operator`, atau `viewer`).
 - Dashboard pengunjung yang membaca data Firestore secara real-time.
 - Computer Vision berbasis Ultralytics YOLO, OpenCV, dan ByteTrack.
@@ -49,6 +50,7 @@ kekurangan dari sisi latensi, keandalan, dan ketergantungan internet) ada di
 ## Teknologi
 
 - Flutter dan Dart
+- Shared Preferences untuk menyimpan preferensi perangkat
 - Firebase Authentication
 - Cloud Firestore
 - Firebase Admin SDK untuk Python
@@ -98,7 +100,7 @@ Repository harus memiliki konfigurasi Firebase Flutter yang sesuai, termasuk `li
 Pasang dependency Flutter dari root proyek:
 
 ```powershell
-flutter pub get
+flutter pub get  # memasang dependency dan memperbarui pubspec.lock
 ```
 
 ### 2. Aktifkan Authentication
