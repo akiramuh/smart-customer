@@ -404,7 +404,7 @@ class _DesktopDashboardContent extends StatelessWidget {
                     ),
                     _SystemStatusRow(
                       icon: Icons.sensors_rounded,
-                      label: 'Sensor pengunjung',
+                      label: 'Kamera / Computer Vision',
                       value: sensorActive ? 'Aktif' : 'Tidak aktif',
                       active: sensorActive,
                     ),
