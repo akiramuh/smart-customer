@@ -51,7 +51,8 @@ kekurangan dari sisi latensi, keandalan, dan ketergantungan internet) ada di
 - Flutter dan Dart
 - Firebase Authentication
 - Cloud Firestore
-- Firebase Admin SDK untuk Python
+- Firebase Admin SDK untuk Python dan TypeScript
+- Firebase Cloud Functions (Node.js 24)
 - Python, Ultralytics YOLO, OpenCV, dan ByteTrack
 
 ## Struktur direktori penting
@@ -67,7 +68,10 @@ smart_customer_flutter/
 │   ├── models/
 │   ├── screens/
 │   ├── services/
+│   ├── utils/
 │   └── main.dart
+├── functions/
+│   └── src/index.ts
 ├── test/
 ├── firebase.json
 ├── firestore.rules
@@ -80,6 +84,8 @@ smart_customer_flutter/
 - Flutter SDK dan Dart yang kompatibel dengan `pubspec.yaml` proyek.
 - Python yang kompatibel dengan dependency dalam `computer_vision/requirements.txt`.
 - Git.
+- Node.js 24 dan npm untuk Firebase Cloud Functions.
+- Firebase CLI.
 - Akun dan proyek Firebase yang memiliki akses ke proyek `smart-customer-ecc66`.
 - Webcam yang dapat diakses komputer.
 - Untuk Windows yang menggunakan plugin Flutter, aktifkan **Developer Mode** jika Flutter meminta dukungan symbolic link.
