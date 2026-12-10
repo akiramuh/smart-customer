@@ -112,7 +112,7 @@ class _SettingsPageState extends State<SettingsPage> {
       await service.setMaxCapacity(CommandService.defaultCameraId, value);
       if (!mounted) return;
       setState(() => _maxCapacity = value);
-      await ActivityLogService().log(
+      await _recordActivity(
         action: 'settings.capacity.updated',
         description: 'Kapasitas maksimum diubah menjadi $value orang.',
         metadata: {'maxCapacity': value},
@@ -135,7 +135,7 @@ class _SettingsPageState extends State<SettingsPage> {
       await _service!.setAlertThreshold(CommandService.defaultCameraId, value);
       if (!mounted) return;
       setState(() => _alertThreshold = value);
-      await ActivityLogService().log(
+      await _recordActivity(
         action: 'settings.threshold.updated',
         description: 'Ambang notifikasi diubah menjadi $value orang.',
         metadata: {'alertThreshold': value},
@@ -170,7 +170,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
     try {
       await _service!.requestOccupancyReset(CommandService.defaultCameraId);
-      await ActivityLogService().log(
+      await _recordActivity(
         action: 'visitor.occupancy.reset',
         description: 'Permintaan reset jumlah pengunjung dikirim.',
         metadata: {'cameraId': CommandService.defaultCameraId},
@@ -189,7 +189,7 @@ class _SettingsPageState extends State<SettingsPage> {
         CommandService.defaultCameraId,
         enabled,
       );
-      await ActivityLogService().log(
+      await _recordActivity(
         action: 'settings.alerts.updated',
         description: enabled
             ? 'Peringatan keramaian diaktifkan.'
@@ -257,6 +257,23 @@ class _SettingsPageState extends State<SettingsPage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _recordActivity({
+    required String action,
+    required String description,
+    Map<String, dynamic> metadata = const {},
+  }) async {
+    try {
+      await ActivityLogService().log(
+        action: action,
+        description: description,
+        metadata: metadata,
+      );
+    } catch (error) {
+      // Operasi utama sudah tersimpan; kegagalan log tidak boleh membatalkan UI.
+      debugPrint('Pencatatan aktivitas gagal: $error');
+    }
   }
 
   Future<int?> _showNumberDialog({
