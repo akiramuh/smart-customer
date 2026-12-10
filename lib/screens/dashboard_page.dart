@@ -26,24 +26,25 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF5F7FB),
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
         titleSpacing: 20,
-        title: const Column(
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               'Smart Customer',
               style: TextStyle(
-                color: Color(0xFF152033),
+                color: Theme.of(context).colorScheme.onSurface,
                 fontSize: 19,
                 fontWeight: FontWeight.w800,
               ),
             ),
-            SizedBox(height: 2),
+            const SizedBox(height: 2),
             Text(
               'Monitoring minimarket',
               style: TextStyle(
-                color: Color(0xFF657184),
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
                 fontSize: 11,
                 fontWeight: FontWeight.w500,
               ),
@@ -145,22 +146,24 @@ class _DashboardContentState extends State<_DashboardContent> {
       );
     }
 
+    final colors = Theme.of(context).colorScheme;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
       children: [
-        const Text(
+        Text(
           'Ringkasan toko',
           style: TextStyle(
-            color: Color(0xFF152033),
+            color: colors.onSurface,
             fontSize: 25,
             fontWeight: FontWeight.w800,
           ),
         ),
         const SizedBox(height: 5),
-        const Text(
+        Text(
           'Pantau kondisi minimarket dalam satu tampilan.',
           style: TextStyle(
-            color: Color(0xFF657184),
+            color: colors.onSurfaceVariant,
             fontSize: 13,
           ),
         ),
@@ -183,10 +186,10 @@ class _DashboardContentState extends State<_DashboardContent> {
           ),
         ],
         const SizedBox(height: 18),
-        const Text(
+        Text(
           'Aktivitas hari ini',
           style: TextStyle(
-            color: Color(0xFF152033),
+            color: colors.onSurface,
             fontSize: 16,
             fontWeight: FontWeight.w800,
           ),
@@ -216,10 +219,10 @@ class _DashboardContentState extends State<_DashboardContent> {
           ],
         ),
         const SizedBox(height: 20),
-        const Text(
+        Text(
           'Kondisi sistem',
           style: TextStyle(
-            color: Color(0xFF152033),
+            color: colors.onSurface,
             fontSize: 16,
             fontWeight: FontWeight.w800,
           ),
@@ -228,7 +231,7 @@ class _DashboardContentState extends State<_DashboardContent> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: colors.surface,
             borderRadius: BorderRadius.circular(20),
           ),
           child: Column(
@@ -239,9 +242,9 @@ class _DashboardContentState extends State<_DashboardContent> {
                 value: systemOnline ? 'Terhubung' : 'Offline',
                 active: systemOnline,
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Divider(height: 1, color: Color(0xFFEEF1F5)),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Divider(height: 1, color: colors.outlineVariant),
               ),
               _SystemStatusRow(
                 icon: Icons.sensors_rounded,
@@ -249,9 +252,9 @@ class _DashboardContentState extends State<_DashboardContent> {
                 value: sensorActive ? 'Aktif' : 'Tidak aktif',
                 active: sensorActive,
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Divider(height: 1, color: Color(0xFFEEF1F5)),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Divider(height: 1, color: colors.outlineVariant),
               ),
               _SystemStatusRow(
                 icon: Icons.update_rounded,
@@ -784,10 +787,13 @@ class _ActivityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Container(
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(19),
       ),
       child: Column(
@@ -797,7 +803,7 @@ class _ActivityCard extends StatelessWidget {
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              color: background,
+              color: isDark ? accent.withValues(alpha: 0.18) : background,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(icon, color: accent, size: 20),
@@ -805,8 +811,8 @@ class _ActivityCard extends StatelessWidget {
           const SizedBox(height: 13),
           Text(
             '$value',
-            style: const TextStyle(
-              color: Color(0xFF152033),
+            style: TextStyle(
+              color: colors.onSurface,
               fontSize: 25,
               fontWeight: FontWeight.w800,
             ),
@@ -814,8 +820,8 @@ class _ActivityCard extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             '$label hari ini',
-            style: const TextStyle(
-              color: Color(0xFF657184),
+            style: TextStyle(
+              color: colors.onSurfaceVariant,
               fontSize: 11,
             ),
           ),
@@ -840,17 +846,18 @@ class _SystemStatusRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final color = active ? const Color(0xFF16824B) : const Color(0xFFB54708);
 
     return Row(
       children: [
-        Icon(icon, color: const Color(0xFF657184), size: 19),
+        Icon(icon, color: colors.onSurfaceVariant, size: 19),
         const SizedBox(width: 11),
         Expanded(
           child: Text(
             label,
-            style: const TextStyle(
-              color: Color(0xFF475467),
+            style: TextStyle(
+              color: colors.onSurface,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -886,18 +893,20 @@ class _DashboardMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 48, color: const Color(0xFF98A2B3)),
+            Icon(icon, size: 48, color: colors.onSurfaceVariant),
             const SizedBox(height: 16),
             Text(
               title,
-              style: const TextStyle(
-                color: Color(0xFF152033),
+              style: TextStyle(
+                color: colors.onSurface,
                 fontSize: 17,
                 fontWeight: FontWeight.w800,
               ),
@@ -906,8 +915,8 @@ class _DashboardMessage extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               message,
-              style: const TextStyle(
-                color: Color(0xFF657184),
+              style: TextStyle(
+                color: colors.onSurfaceVariant,
                 fontSize: 13,
                 height: 1.5,
               ),
@@ -1061,6 +1070,8 @@ class _CameraControlCardState extends State<_CameraControlCard> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
     return StreamBuilder<VisitorCommand?>(
       stream: _commandStream,
       builder: (context, commandSnapshot) {
@@ -1112,9 +1123,9 @@ class _CameraControlCardState extends State<_CameraControlCard> {
               width: double.infinity,
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: colors.surface,
                 borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: const Color(0xFFE7ECF3)),
+                border: Border.all(color: colors.outlineVariant),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1125,32 +1136,32 @@ class _CameraControlCardState extends State<_CameraControlCard> {
                         width: 42,
                         height: 42,
                         decoration: BoxDecoration(
-                          color: const Color(0xFFEEF4FF),
+                          color: colors.primaryContainer,
                           borderRadius: BorderRadius.circular(13),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.videocam_rounded,
-                          color: Color(0xFF175CD3),
+                          color: colors.onPrimaryContainer,
                         ),
                       ),
                       const SizedBox(width: 12),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               'Kontrol Kamera',
                               style: TextStyle(
-                                color: Color(0xFF152033),
+                                color: colors.onSurface,
                                 fontSize: 16,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
-                            SizedBox(height: 3),
+                            const SizedBox(height: 3),
                             Text(
                               'Kendali webcam dari perangkat mobile',
                               style: TextStyle(
-                                color: Color(0xFF657184),
+                                color: colors.onSurfaceVariant,
                                 fontSize: 12,
                               ),
                             ),
@@ -1213,8 +1224,8 @@ class _CameraControlCardState extends State<_CameraControlCard> {
                             : canControl
                                 ? 'Saat kamera dimatikan, komputer tetap menjalankan layanan agar dapat menerima perintah untuk mengaktifkannya kembali.'
                                 : 'Akun viewer hanya dapat melihat status kamera. Hubungi administrator atau operator untuk mengubahnya.',
-                    style: const TextStyle(
-                      color: Color(0xFF667085),
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
                       fontSize: 12,
                       height: 1.45,
                     ),
