@@ -1,6 +1,7 @@
 import {setGlobalOptions} from "firebase-functions";
 import {onCall, HttpsError} from "firebase-functions/v2/https";
 import {initializeApp} from "firebase-admin/app";
+import * as logger from "firebase-functions/logger";
 import {getAuth, UserRecord} from "firebase-admin/auth";
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
 
@@ -55,6 +56,22 @@ async function audit(
     metadata,
     createdAt: FieldValue.serverTimestamp(),
   });
+}
+
+async function auditSafely(
+  uid: string,
+  email: string | undefined,
+  action: string,
+  description: string,
+  metadata: Record<string, unknown> = {},
+): Promise<void> {
+  try {
+    await audit(uid, email, action, description, metadata);
+  } catch (error) {
+    // Account changes have already completed. Preserve their success response
+    // while making audit-write failures visible in Cloud Logging.
+    logger.error("Could not write activity audit record.", error);
+  }
 }
 
 async function requireAnotherAdmin(
@@ -143,7 +160,7 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
       throw error;
     }
 
-    await audit(actorUid, request.auth.token.email, "user.created",
+    await auditSafely(actorUid, request.auth.token.email, "user.created",
       "Akun pengguna baru dibuat.", {targetUid: user.uid, email, role});
     return {success: true, uid: user.uid};
   }
@@ -180,7 +197,7 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     };
     if (role !== undefined) updates.role = role;
     await targetRef.set(updates, {merge: true});
-    await audit(actorUid, request.auth.token.email, "user.updated",
+    await auditSafely(actorUid, request.auth.token.email, "user.updated",
       "Data atau role pengguna diperbarui.", {targetUid, role: role ?? null});
     return {success: true};
   }
@@ -197,7 +214,7 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
       disabled: data.disabled,
       updatedAt: FieldValue.serverTimestamp(),
     }, {merge: true});
-    await audit(actorUid, request.auth.token.email,
+    await auditSafely(actorUid, request.auth.token.email,
       data.disabled ? "user.disabled" : "user.enabled",
       data.disabled ? "Akun pengguna dinonaktifkan." : "Akun pengguna diaktifkan kembali.",
       {targetUid});
@@ -208,7 +225,7 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     await requireAnotherAdmin(db, targetUid);
     await auth.deleteUser(targetUid);
     await targetRef.delete();
-    await audit(actorUid, request.auth.token.email, "user.deleted",
+    await auditSafely(actorUid, request.auth.token.email, "user.deleted",
       "Akun pengguna dihapus.", {targetUid});
     return {success: true};
   }
