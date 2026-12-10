@@ -7,9 +7,12 @@ import 'auth/auth_gate.dart';
 import 'firebase_options.dart';
 import 'screens/main_navigation.dart';
 import 'services/notification_service.dart';
+import 'services/app_theme_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await AppThemeController.instance.load();
 
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
@@ -40,20 +43,63 @@ class SmartCustomerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'Smart Customer',
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
+    return AnimatedBuilder(
+      animation: AppThemeController.instance,
+      builder: (context, _) {
+        final lightScheme = ColorScheme.fromSeed(
           seedColor: const Color(0xFF1565C0),
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF5F7FB),
-      ),
-      routes: {
-        '/': (_) => _protected(const MainNavigation()),
+          brightness: Brightness.light,
+        );
+        final darkScheme = ColorScheme.fromSeed(
+          seedColor: const Color(0xFF1565C0),
+          brightness: Brightness.dark,
+        ).copyWith(
+          surface: const Color(0xFF182230),
+          onSurface: const Color(0xFFF2F4F7),
+          onSurfaceVariant: const Color(0xFFB8C1D1),
+          primaryContainer: const Color(0xFF19345C),
+          onPrimaryContainer: const Color(0xFFD6E4FF),
+          outlineVariant: const Color(0xFF344054),
+        );
+
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          title: 'Smart Customer',
+          themeMode: AppThemeController.instance.themeMode,
+          theme: ThemeData(
+            useMaterial3: true,
+            colorScheme: lightScheme,
+            scaffoldBackgroundColor: const Color(0xFFF5F7FB),
+            appBarTheme: AppBarTheme(
+              backgroundColor: const Color(0xFFF5F7FB),
+              foregroundColor: lightScheme.onSurface,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+            ),
+            dividerTheme: const DividerThemeData(
+              color: Color(0xFFEEF1F5),
+            ),
+          ),
+          darkTheme: ThemeData(
+            useMaterial3: true,
+            colorScheme: darkScheme,
+            scaffoldBackgroundColor: const Color(0xFF101828),
+            appBarTheme: const AppBarTheme(
+              backgroundColor: Color(0xFF101828),
+              foregroundColor: Color(0xFFF2F4F7),
+              elevation: 0,
+              scrolledUnderElevation: 0,
+            ),
+            dividerTheme: const DividerThemeData(
+              color: Color(0xFF344054),
+            ),
+          ),
+          routes: {
+            '/': (_) => _protected(const MainNavigation()),
+          },
+          initialRoute: '/',
+        );
       },
-      initialRoute: '/',
     );
   }
 }
