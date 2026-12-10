@@ -2,7 +2,7 @@
 
 Smart Customer adalah prototipe sistem pemantauan pengunjung minimarket. Aplikasi Flutter menampilkan statistik dari Cloud Firestore, sedangkan program Python menggunakan YOLO dan OpenCV untuk mendeteksi orang, memperkirakan jumlah pengunjung yang masuk/keluar, serta mengirimkan data agregat ke Firestore.
 
-> **Status proyek:** fitur inti dan fitur administrasi browser sudah ditambahkan ke branch `main`. Perubahan terbaru pada manajemen pengguna, ekspor CSV, log aktivitas, dan pengaturan peringatan masih harus diuji pada lingkungan lokal serta di-deploy ke Firebase sebelum dipakai. Akurasi penghitungan, uji keamanan menyeluruh, dan ketahanan saat kamera/jaringan terputus juga masih perlu diuji.
+> **Status proyek:** fitur inti, ekspor CSV, log aktivitas, monitoring kamera, dan pengaturan peringatan sudah ada di branch `main`. Proyek saat ini ditargetkan untuk Firebase **Spark**. Pengelolaan akun dilakukan melalui Firebase Console; aplikasi tidak memakai Cloud Functions untuk fitur tersebut. Perubahan terbaru tetap harus diuji pada lingkungan lokal dan Firestore Rules harus di-deploy sebelum digunakan. Akurasi penghitungan, uji keamanan menyeluruh, dan ketahanan saat kamera/jaringan terputus juga masih perlu diuji.
 
 ## Fitur
 
@@ -13,8 +13,7 @@ Smart Customer adalah prototipe sistem pemantauan pengunjung minimarket. Aplikas
 - Penghitungan masuk, keluar, dan estimasi pengunjung di dalam toko.
 - Pengiriman statistik agregat ke Firestore; video dan frame mentah tidak dikirim ke Firestore.
 - Riwayat dan Analitik dengan filter rentang tanggal/status kepadatan serta ekspor CSV.
-- Manajemen akun pengguna pada browser: buat, ubah profil/role, nonaktifkan, aktifkan, dan hapus akun melalui Cloud Function khusus admin.
-- Log aktivitas append-only untuk perubahan akun, pengaturan, reset occupancy, dan perintah kamera.
+- Log aktivitas append-only untuk perubahan pengaturan, reset occupancy, dan perintah kamera.
 - Monitoring browser untuk status aktual kamera/Computer Vision, status perintah kamera, serta heartbeat terakhir.
 - Pengaturan peringatan keramaian dari browser yang diteruskan ke proses Python untuk mengaktifkan/menonaktifkan FCM.
 - Mode Computer Vision operasional berjalan tanpa jendela preview; preview hanya digunakan saat debugging.
@@ -31,9 +30,11 @@ Firebase Admin SDK (Python)
 Cloud Firestore
   ↓ realtime read
 Flutter Web / Mobile
-  ↑
-Firebase Authentication + Cloud Functions
-  (login, role, dan manajemen akun admin)
+  ↕
+Firebase Authentication + Firestore Rules
+  (login, pembacaan data, dan otorisasi berbasis role)
+
+Pengelolaan akun dilakukan manual melalui Firebase Console pada paket Spark.
 ```
 
 Rancangan lengkap arsitektur **online** dan **offline** (termasuk outbox,
@@ -50,8 +51,8 @@ kekurangan dari sisi latensi, keandalan, dan ketergantungan internet) ada di
 - Flutter dan Dart
 - Firebase Authentication
 - Cloud Firestore
-- Firebase Admin SDK untuk Python dan TypeScript
-- Firebase Cloud Functions (Node.js 24)
+- Firebase Admin SDK untuk Python
+- Firebase Security Rules untuk otorisasi akses Firestore
 - Python, Ultralytics YOLO, OpenCV, dan ByteTrack
 
 ## Struktur direktori penting
@@ -69,7 +70,7 @@ smart_customer_flutter/
 │   ├── services/
 │   ├── utils/
 │   └── main.dart
-├── functions/
+├── functions/               # kode opsional untuk rencana Blaze; tidak dipakai pada Spark
 │   └── src/index.ts
 ├── test/
 ├── firebase.json
@@ -83,7 +84,6 @@ smart_customer_flutter/
 - Flutter SDK dan Dart yang kompatibel dengan `pubspec.yaml` proyek.
 - Python yang kompatibel dengan dependency dalam `computer_vision/requirements.txt`.
 - Git.
-- Node.js 24 dan npm untuk Firebase Cloud Functions.
 - Firebase CLI.
 - Akun dan proyek Firebase yang memiliki akses ke proyek `smart-customer-ecc66`.
 - Webcam yang dapat diakses komputer.
@@ -110,9 +110,9 @@ Di Firebase Console untuk proyek `smart-customer-ecc66`:
 
 Aplikasi tidak menyediakan pendaftaran publik. Buat akun pertama dan role admin mengikuti bagian bootstrap di bawah; akun berikutnya dikelola melalui halaman Pengguna pada browser.
 
-### 3. Akun administrator pertama
+### 3. Bootstrap admin dan pengelolaan akun pada paket Spark
 
-Buat akun pertama melalui **Firebase Authentication → Users**, lalu salin UID akun tersebut. Di Cloud Firestore, buat dokumen `users/{UID}` dengan field:
+Aplikasi tidak menyediakan pendaftaran publik. Buat akun pertama melalui **Firebase Authentication → Users → Add user**, lalu salin UID akun tersebut. Di Cloud Firestore, buat dokumen `users/{UID}` dengan field:
 
 ```json
 {
@@ -121,30 +121,31 @@ Buat akun pertama melalui **Firebase Authentication → Users**, lalu salin UID 
 }
 ```
 
-Langkah bootstrap ini diperlukan karena halaman manajemen pengguna dan Cloud Function hanya menerima permintaan dari akun yang sudah memiliki role `admin`. Setelah admin pertama tersedia, akun operator/viewer dapat dikelola dari browser.
+Untuk menambahkan akun admin/operator/viewer lain pada paket Spark, lakukan langkah yang sama melalui Firebase Console:
 
-### 4. Firestore Rules dan Cloud Functions
+1. Tambahkan akun di **Authentication → Users**.
+2. Buat dokumen `users/{UID}` di Firestore.
+3. Isi `role` dengan salah satu nilai `admin`, `operator`, atau `viewer`, dan isi `disabled: false`.
+4. Untuk mengubah role, ubah field `role` pada dokumen tersebut melalui Console.
 
-File rules utama adalah `firestore.rules`, dan fungsi callable `manageUsers` berada di `functions/src/index.ts`. Fungsi berjalan di region `asia-southeast2` dan memverifikasi role admin langsung dari Firestore menggunakan Firebase Admin SDK.
+Untuk menonaktifkan akun, nonaktifkan akun itu di **Authentication** dan set `disabled: true` pada dokumen `users/{UID}`. Untuk menghapus akun, hapus akun di Authentication dan hapus dokumen role terkait di Firestore. Lakukan kedua langkah agar akses login dan akses data sama-sama dicabut.
 
-Dari root proyek, jalankan:
+**Batasan Spark:** menu manajemen pengguna di dalam aplikasi tidak digunakan. Kode Cloud Functions di folder `functions/` disimpan sebagai opsi pengembangan jika suatu saat proyek berpindah ke Blaze, tetapi tidak dikonfigurasi atau di-deploy pada setup Spark ini.
+
+### 4. Deploy Firestore Rules (tanpa Cloud Functions)
+
+File aturan akses adalah `firestore.rules`. Pada paket Spark, deploy hanya Firestore Rules. Dari root proyek, jalankan:
 
 ```powershell
 firebase login
 firebase projects:list
 flutter pub get
-
-cd functions
-npm install
-npm run build
-cd ..
-
-firebase deploy --only functions:manageUsers,firestore:rules --project smart-customer-ecc66
+firebase deploy --only firestore:rules --project smart-customer-ecc66
 ```
 
-Perintah tersebut men-deploy fungsi manajemen pengguna beserta Firestore Rules ke proyek Firebase yang dipilih. Pastikan Node.js sesuai dengan versi `engines` pada `functions/package.json`. Deployment mengubah layanan online; periksa target project sebelum menjalankan perintah.
+Pastikan project yang dipilih adalah `smart-customer-ecc66`. Perintah ini tidak men-deploy Cloud Functions dan tidak memerlukan Node.js/npm. Setelah deploy berhasil, uji akses dengan akun dari setiap role: `admin`, `operator`, dan `viewer`.
 
-Firestore Rules membatasi log agar hanya dapat dibaca admin dan tidak dapat diedit/dihapus dari aplikasi. Perubahan akun melalui Cloud Function; jangan membuka izin list/write langsung pada koleksi `users`.
+Firestore Rules membatasi dokumen `users` agar pengguna hanya dapat membaca dokumen role miliknya sendiri dan tidak dapat mengubah role melalui aplikasi. Pembuatan maupun perubahan role dilakukan dari Firebase Console.
 
 ## Menjalankan Computer Vision
 
@@ -281,6 +282,6 @@ Build web lokal menghasilkan file di `build/web`; perintah ini belum memublikasi
 
 ## Status dan pekerjaan lanjutan
 
-Fitur manajemen pengguna, filter/ekspor CSV, log aktivitas, monitoring kamera, dan kontrol peringatan telah ditambahkan ke source code. **Fitur baru belum dapat dianggap aktif di Firebase sebelum Cloud Function dan Firestore Rules di-deploy, dependency Flutter dipasang, serta skrip Python lokal diperbarui.** Build dan tes untuk revisi ini juga belum dijalankan pada mesin pengembang.
+Fitur ekspor CSV, log aktivitas, monitoring kamera, dan kontrol peringatan tersedia di source code. Pada paket Spark, manajemen akun dilakukan melalui Firebase Console dan Cloud Functions tidak di-deploy. **Fitur belum dapat dianggap aktif di Firebase sebelum Firestore Rules di-deploy, dependency Flutter dipasang, serta skrip Python lokal diperbarui.** Build dan tes untuk revisi ini juga belum dijalankan pada mesin pengembang.
 
-Pekerjaan berikutnya sebelum produksi: jalankan `flutter analyze`, `flutter test`, `flutter build web`, `npm run build` pada folder `functions`, serta `python -m py_compile computer_vision/count_customers.py`; lanjutkan uji role/security, koneksi terputus/pemulihan, akurasi hitungan, dan kalibrasi kamera.
+Pekerjaan berikutnya sebelum produksi: jalankan `flutter analyze`, `flutter test`, `flutter build web`, serta `python -m py_compile computer_vision/count_customers.py`; lanjutkan uji role/security, koneksi terputus/pemulihan, akurasi hitungan, dan kalibrasi kamera.
