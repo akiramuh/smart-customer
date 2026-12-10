@@ -206,6 +206,7 @@ class CommandReader:
     Recognised fields:
       maxCapacity     -> store capacity shown on the dashboard
       alertThreshold  -> occupancy at which an FCM crowd alert is sent
+      alertsEnabled   -> enable or disable FCM crowd alerts
       resetOccupancyAt-> epoch milliseconds of the latest manual reset request
       cameraEnabled   -> whether the webcam should be opened by this process
     """
