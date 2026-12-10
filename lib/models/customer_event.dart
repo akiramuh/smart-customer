@@ -2,11 +2,15 @@ class CustomerEvent {
   final String time;
   final int customersInside;
   final String densityStatus;
+  final DateTime? timestamp;
+  final int maxCapacity;
 
   const CustomerEvent({
     required this.time,
     required this.customersInside,
     required this.densityStatus,
+    this.timestamp,
+    this.maxCapacity = 40,
   });
 }
 
