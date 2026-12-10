@@ -8,6 +8,7 @@ import '../models/customer_stats.dart';
 import '../models/visitor_command.dart';
 import '../services/command_service.dart';
 import '../services/realtime_service.dart';
+import '../widgets/customer_chart.dart';
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
@@ -132,6 +133,17 @@ class _DashboardContentState extends State<_DashboardContent> {
     final capacityPercent = (stats.capacityPercentage * 100).round();
     final systemOnline = !stats.fromCache;
 
+    if (MediaQuery.sizeOf(context).width >= 900) {
+      return _DesktopDashboardContent(
+        stats: stats,
+        stale: stale,
+        sensorActive: sensorActive,
+        capacityPercent: capacityPercent,
+        systemOnline: systemOnline,
+        lastUpdate: _lastUpdate(stats),
+      );
+    }
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
       children: [
@@ -248,6 +260,169 @@ class _DashboardContentState extends State<_DashboardContent> {
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+
+class _DesktopDashboardContent extends StatelessWidget {
+  const _DesktopDashboardContent({
+    required this.stats,
+    required this.stale,
+    required this.sensorActive,
+    required this.capacityPercent,
+    required this.systemOnline,
+    required this.lastUpdate,
+  });
+
+  final CustomerStats stats;
+  final bool stale;
+  final bool sensorActive;
+  final int capacityPercent;
+  final bool systemOnline;
+  final String lastUpdate;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(28, 22, 28, 32),
+      children: [
+        const Text(
+          'Dashboard',
+          style: TextStyle(
+            color: Color(0xFF152033),
+            fontSize: 28,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 5),
+        const Text(
+          'Pantau jumlah pengunjung dan kondisi operasional minimarket.',
+          style: TextStyle(color: Color(0xFF657184), fontSize: 14),
+        ),
+        const SizedBox(height: 22),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 3,
+              child: _VisitorOverviewCard(
+                currentVisitors: stats.currentVisitors,
+                maxCapacity: stats.maxCapacity,
+                capacityPercent: capacityPercent,
+                densityStatus: stats.densityStatus,
+                densityColor: stats.densityColor,
+                live: sensorActive,
+                stale: stale,
+              ),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              flex: 2,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Aktivitas hari ini',
+                    style: TextStyle(
+                      color: Color(0xFF152033),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 11),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ActivityCard(
+                          icon: Icons.login_rounded,
+                          label: 'Masuk',
+                          value: stats.totalEntry,
+                          accent: const Color(0xFF16794A),
+                          background: const Color(0xFFEAF8F0),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _ActivityCard(
+                          icon: Icons.logout_rounded,
+                          label: 'Keluar',
+                          value: stats.totalExit,
+                          accent: const Color(0xFF175CD3),
+                          background: const Color(0xFFEAF2FF),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 22),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 3,
+              child: CustomerChart(
+                maxValue: stats.maxCapacity.toDouble(),
+              ),
+            ),
+            const SizedBox(width: 18),
+            Expanded(
+              flex: 2,
+              child: Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Kondisi sistem',
+                      style: TextStyle(
+                        color: Color(0xFF152033),
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 17),
+                    _SystemStatusRow(
+                      icon: Icons.wifi_rounded,
+                      label: 'Koneksi data',
+                      value: systemOnline ? 'Terhubung' : 'Offline',
+                      active: systemOnline,
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 13),
+                      child: Divider(height: 1, color: Color(0xFFEEF1F5)),
+                    ),
+                    _SystemStatusRow(
+                      icon: Icons.sensors_rounded,
+                      label: 'Sensor pengunjung',
+                      value: sensorActive ? 'Aktif' : 'Tidak aktif',
+                      active: sensorActive,
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 13),
+                      child: Divider(height: 1, color: Color(0xFFEEF1F5)),
+                    ),
+                    _SystemStatusRow(
+                      icon: Icons.update_rounded,
+                      label: 'Pembaruan terakhir',
+                      value: lastUpdate,
+                      active: !stale,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );
