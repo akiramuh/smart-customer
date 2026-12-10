@@ -8,13 +8,12 @@ service cloud.firestore {
     }
 
     function hasApprovedRole(allowedRoles) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
       return signedIn()
-        && exists(
-          /databases/$(database)/documents/users/$(request.auth.uid)
-        )
-        && get(
-          /databases/$(database)/documents/users/$(request.auth.uid)
-        ).data.role in allowedRoles;
+        && exists(userPath)
+        && (!('disabled' in get(userPath).data)
+          || get(userPath).data.disabled != true)
+        && get(userPath).data.role in allowedRoles;
     }
 
     // Pengguna hanya dapat membaca dokumen role miliknya sendiri.
