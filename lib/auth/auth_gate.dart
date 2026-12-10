@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 import '../screens/login_page.dart';
 
 /// Requires a signed-in Firebase Auth user and an administrator-provisioned
-/// /users/{uid} document whose role is admin, operator, or viewer.
+/// /users/{uid} document with a supported role. An explicit active=false
+/// disables access; missing active remains enabled for existing profiles.
 class AuthGate extends StatelessWidget {
   const AuthGate({required this.child, super.key});
 
@@ -66,12 +67,22 @@ class _RoleGate extends StatelessWidget {
 
         final data = snapshot.data?.data();
         final role = data?['role'];
+        final active = data?['active'];
         const allowedRoles = {'admin', 'operator', 'viewer'};
+
         if (data == null || role is! String || !allowedRoles.contains(role)) {
           return _AccessMessage(
             title: 'Akun belum diberi akses',
-            message: 'Minta administrator menambahkan dokumen users/${user.uid} '
-                'dengan field role bernilai admin, operator, atau viewer.',
+            message: 'Minta administrator membuat profil users/${user.uid} '
+                'dengan role admin, operator, atau viewer.',
+            showSignOut: true,
+          );
+        }
+
+        if (active == false) {
+          return const _AccessMessage(
+            title: 'Akun dinonaktifkan',
+            message: 'Akses akun ini telah dinonaktifkan. Hubungi administrator.',
             showSignOut: true,
           );
         }
@@ -128,9 +139,11 @@ class _AccessMessage extends StatelessWidget {
               children: [
                 const Icon(Icons.lock_outline, size: 48),
                 const SizedBox(height: 16),
-                Text(title,
-                    style: Theme.of(context).textTheme.titleLarge,
-                    textAlign: TextAlign.center),
+                Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleLarge,
+                  textAlign: TextAlign.center,
+                ),
                 const SizedBox(height: 10),
                 SelectableText(message, textAlign: TextAlign.center),
                 if (showSignOut) ...[

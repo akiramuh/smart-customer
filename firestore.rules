@@ -1,53 +1,129 @@
-
 rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-
     function signedIn() {
       return request.auth != null;
     }
 
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserProfile() {
+      return signedIn() && exists(userPath(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(userPath(request.auth.uid)).data;
+    }
+
+    // Backward-compatible: profiles created before the active field existed
+    // remain enabled. Set active=false to revoke access explicitly.
+    function isActiveUser() {
+      return hasUserProfile()
+        && currentUserData().role in ['admin', 'operator', 'viewer']
+        && (!('active' in currentUserData()) || currentUserData().active == true);
+    }
+
     function hasApprovedRole(allowedRoles) {
-      return signedIn()
-        && exists(
-          /databases/$(database)/documents/users/$(request.auth.uid)
-        )
-        && get(
-          /databases/$(database)/documents/users/$(request.auth.uid)
-        ).data.role in allowedRoles;
+      return isActiveUser() && currentUserData().role in allowedRoles;
     }
 
-    // Pengguna hanya boleh membaca dokumen role miliknya sendiri.
-    // Perubahan role harus dilakukan administrator tepercaya.
+    function isAdmin() {
+      return hasApprovedRole(['admin']);
+    }
+
+    function canOperateCamera(cameraId) {
+      return isAdmin()
+        || (
+          hasApprovedRole(['operator'])
+          && ('allowedDeviceIds' in currentUserData())
+          && currentUserData().allowedDeviceIds is list
+          && cameraId in currentUserData().allowedDeviceIds
+        );
+    }
+
+    function validCommand(data) {
+      return data.keys().hasOnly([
+          'maxCapacity',
+          'alertThreshold',
+          'resetOccupancyAt',
+          'cameraEnabled',
+          'updatedAt'
+        ])
+        && (!('maxCapacity' in data)
+          || (data.maxCapacity is int && data.maxCapacity >= 1 && data.maxCapacity <= 1000))
+        && (!('alertThreshold' in data)
+          || (data.alertThreshold is int && data.alertThreshold >= 1 && data.alertThreshold <= 1000))
+        && (!('resetOccupancyAt' in data)
+          || (data.resetOccupancyAt is int && data.resetOccupancyAt >= 0))
+        && (!('cameraEnabled' in data) || data.cameraEnabled is bool)
+        && (!('updatedAt' in data) || data.updatedAt == request.time);
+    }
+
+    // Profiles are provisioned for existing Firebase Authentication accounts.
+    // A user can read only their own profile; administrators can list/read all.
+    // Only an administrator can create/update another user's profile.
+    // Users cannot promote themselves, edit their own active flag, or delete profiles.
     match /users/{userId} {
-      allow get: if signedIn() && request.auth.uid == userId;
-      allow list: if false;
-      allow create, update, delete: if false;
+      allow get: if signedIn() && (
+        request.auth.uid == userId || isAdmin()
+      );
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && userId != request.auth.uid
+        && request.resource.data.uid == userId
+        && request.resource.data.role in ['admin', 'operator', 'viewer']
+        && request.resource.data.active is bool
+        && request.resource.data.keys().hasOnly([
+          'uid', 'email', 'name', 'role', 'active',
+          'allowedDeviceIds', 'createdAt', 'updatedAt'
+        ]);
+
+      allow update: if isAdmin()
+        && userId != request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'email', 'role', 'active', 'allowedDeviceIds', 'updatedAt'
+        ])
+        && request.resource.data.role in ['admin', 'operator', 'viewer']
+        && (!('active' in request.resource.data) || request.resource.data.active is bool)
+        && (!('allowedDeviceIds' in request.resource.data)
+          || request.resource.data.allowedDeviceIds is list);
+
+      allow delete: if false;
     }
 
-    // Flutter hanya membaca data; penulisan dilakukan oleh proses
-    // server Computer Vision menggunakan Firebase Admin SDK.
+    // Flutter clients can read operational data. The Python Admin SDK is the
+    // trusted producer and writes these collections outside client rules.
     match /visitor_activity/{documentId} {
       allow read: if hasApprovedRole(['admin', 'operator', 'viewer']);
-      allow create, update, delete: if false;
+      allow write: if false;
     }
 
     match /visitor_state/{documentId} {
       allow read: if hasApprovedRole(['admin', 'operator', 'viewer']);
-      allow create, update, delete: if false;
+      allow write: if false;
     }
 
-    // Perintah aplikasi (ubah ambang batas, reset hitungan, dan kontrol kamera).
-    // Ditulis oleh aplikasi Flutter dan dibaca/dikerjakan oleh proses Computer
-    // Vision. Hanya admin dan operator yang boleh mengubah; viewer hanya baca.
-    match /visitor_commands/{documentId} {
+    // Commands are scoped by camera ID. Admin can operate all cameras;
+    // operators can operate only IDs listed in users/{uid}.allowedDeviceIds.
+    // Viewer can inspect command state but cannot change it.
+    match /visitor_commands/{cameraId} {
       allow read: if hasApprovedRole(['admin', 'operator', 'viewer']);
-      allow create, update: if hasApprovedRole(['admin', 'operator']);
+      allow create: if canOperateCamera(cameraId)
+        && validCommand(request.resource.data);
+      allow update: if canOperateCamera(cameraId)
+        && validCommand(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'maxCapacity', 'alertThreshold', 'resetOccupancyAt',
+          'cameraEnabled', 'updatedAt'
+        ]);
       allow delete: if false;
     }
 
-    // Tolak akses terhadap koleksi lain yang belum diizinkan.
+    // Deny every collection/document not explicitly covered above.
     match /{document=**} {
       allow read, write: if false;
     }
