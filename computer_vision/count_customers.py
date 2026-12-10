@@ -250,11 +250,11 @@ class CommandReader:
         *,
         max_capacity: int,
         alert_threshold: int,
-    ) -> tuple[int, int, bool]:
+        alerts_enabled: bool,
+    ) -> tuple[int, int, bool, bool]:
         """Apply a command document to the running configuration.
 
-        Returns (max_capacity, alert_threshold, reset_requested). The caller keeps the
-        returned values in RAM so the next publish writes them to Firestore.
+        Returns capacity, threshold, reset_requested and alerts_enabled.
         """
         capacity = self._to_int(data.get("maxCapacity"))
         if capacity is not None and capacity >= 1:
@@ -268,13 +268,18 @@ class CommandReader:
                 print(f"Command applied: alert threshold {alert_threshold} -> {threshold}")
             alert_threshold = threshold
 
+        requested_alerts = data.get("alertsEnabled")
+        if isinstance(requested_alerts, bool) and requested_alerts != alerts_enabled:
+            alerts_enabled = requested_alerts
+            print("Crowd notifications " + ("enabled." if alerts_enabled else "disabled."))
+
         reset_key = self._to_int(data.get("resetOccupancyAt")) or 0
         reset_requested = reset_key != self.last_reset_key
         if reset_requested:
             self.last_reset_key = reset_key
             print("Command applied: reset occupancy to 0")
 
-        return max_capacity, alert_threshold, reset_requested
+        return max_capacity, alert_threshold, reset_requested, alerts_enabled
 
 
 FCM_ALERT_TOPIC = "smart_customer_alerts"
@@ -377,10 +382,15 @@ def main() -> None:
     existing_command = command_reader.fetch()
     seeded_reset = CommandReader._to_int(existing_command.get("resetOccupancyAt")) or 0
     command_reader.last_reset_key = seeded_reset
-    max_capacity, alert_threshold, _ = command_reader.apply(
+    initial_alert_preference = existing_command.get("alertsEnabled")
+    alerts_enabled = (
+        initial_alert_preference if isinstance(initial_alert_preference, bool) else True
+    )
+    max_capacity, alert_threshold, _, alerts_enabled = command_reader.apply(
         existing_command,
         max_capacity=max_capacity,
         alert_threshold=alert_threshold,
+        alerts_enabled=alerts_enabled,
     )
     initial_camera_command = CommandReader.camera_enabled(existing_command)
     camera_enabled = (
@@ -410,7 +420,7 @@ def main() -> None:
     count_changed = False
 
     print("Customer counting service started.")
-    print(f"Crowd alert threshold: {alert_threshold} people; FCM topic: {FCM_ALERT_TOPIC}")
+    print(f"Crowd alert threshold: {alert_threshold} people; notifications: {'ON' if alerts_enabled else 'OFF'}; FCM topic: {FCM_ALERT_TOPIC}")
     print(f"Camera initial state requested by app: {'ON' if camera_enabled else 'OFF'}")
     if args.preview:
         print("Preview/debug mode enabled. Press Q or Esc to stop.")
@@ -437,11 +447,16 @@ def main() -> None:
                 command_data = command_reader.fetch()
                 last_command_poll = now
 
-                new_capacity, new_threshold, reset_requested = command_reader.apply(
+                new_capacity, new_threshold, reset_requested, new_alerts_enabled = command_reader.apply(
                     command_data,
                     max_capacity=max_capacity,
                     alert_threshold=alert_threshold,
+                    alerts_enabled=alerts_enabled,
                 )
+                if new_alerts_enabled != alerts_enabled:
+                    alerts_enabled = new_alerts_enabled
+                    if not alerts_enabled:
+                        alert_pending = False
                 if new_capacity != max_capacity:
                     max_capacity = new_capacity
                     publisher.max_capacity = max_capacity
@@ -656,7 +671,8 @@ def main() -> None:
 
             now = time.monotonic()
             if (
-                alert_pending
+                alerts_enabled
+                and alert_pending
                 and current_inside >= alert_threshold
                 and now - last_alert_attempt >= 10.0
             ):
