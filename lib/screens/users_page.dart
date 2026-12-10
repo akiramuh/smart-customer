@@ -18,7 +18,7 @@ class _UsersPageState extends State<UsersPage> {
   late final AdminUserService _service =
       widget.userService ?? AdminUserService();
   late Future<bool> _adminFuture = _checkAdmin();
-  late Future<List<ManagedUser>> _usersFuture = _service.listUsers();
+  Future<List<ManagedUser>>? _usersFuture;
   bool _busy = false;
 
   Future<bool> _checkAdmin() async {
@@ -28,13 +28,15 @@ class _UsersPageState extends State<UsersPage> {
         .collection('users')
         .doc(user.uid)
         .get();
-    return snapshot.data()?['role'] == 'admin';
+    final isAdmin = snapshot.data()?['role'] == 'admin';
+    if (isAdmin) _usersFuture = _service.listUsers();
+    return isAdmin;
   }
 
   void _reload() {
     setState(() {
+      _usersFuture = null;
       _adminFuture = _checkAdmin();
-      _usersFuture = _service.listUsers();
     });
   }
 
@@ -236,8 +238,13 @@ class _UsersPageState extends State<UsersPage> {
             );
           }
 
+          final usersFuture = _usersFuture;
+          if (usersFuture == null) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
           return FutureBuilder<List<ManagedUser>>(
-            future: _usersFuture,
+            future: usersFuture,
             builder: (context, usersSnapshot) {
               if (usersSnapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
