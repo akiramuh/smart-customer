@@ -32,8 +32,7 @@ Document ID must equal the Firebase Authentication UID:
 
 - `role` is one of `admin`, `operator`, or `viewer`.
 - `active=false` revokes client access. Existing profiles without an `active`
-  field remain enabled for a backward-compatible rollout; set the field to
-  `true` explicitly when migrating them.
+  field remain enabled for a backward-compatible rollout.
 - `allowedDeviceIds` is required for an operator to issue commands. Admins
   can operate all camera IDs. Viewers cannot issue commands.
 - Never let a user write their own role, active flag, or device assignments.
@@ -49,28 +48,67 @@ Document ID must equal the Firebase Authentication UID:
 
 All other documents are denied by default. Client writes to visitor counters and
 statistics remain prohibited. Python uses Firebase Admin SDK, which bypasses
-Firestore Rules; protect its service-account credential outside Git and grant
-only the required Google Cloud IAM permissions.
+Firestore Rules; protect its credential outside Git and grant only required IAM permissions.
 
-## Account provisioning (Alternative A)
+## Provisioning accounts
 
 1. Create the account in Firebase Authentication (Email/Password) using the
    Firebase Console or a trusted administrative process. Public self-registration
    is intentionally not implemented.
 2. Copy the account UID from Authentication.
-3. Create `users/{UID}` in Firestore with `uid`, `email`, `name`, `role`,
-   `active=true`, and `allowedDeviceIds` (empty for viewers; assign camera IDs
-   for operators).
+3. Provision `users/{UID}` using the script below, or create the profile in
+   Firestore Console.
 4. Admin role changes and account activation/deactivation are performed by an
-   administrator. The client rules prevent users from editing their own access.
+   administrator. Client rules prevent users from editing their own access.
 5. To disable an account, set `active=false`. Also disable the corresponding
    Firebase Authentication account in the Console if login itself must be
    blocked, not merely Firestore access.
 
-The first administrator must be bootstrapped manually in Firebase Console:
-create the Authentication account, then create its `users/{UID}` document
-with `role=admin` and `active=true`. Firestore Rules cannot safely bootstrap
-the first administrator from an untrusted client.
+### First administrator bootstrap
+
+The first administrator must be bootstrapped through a trusted administrative
+process: create the Authentication account, then create its `users/{UID}`
+profile with `role=admin` and `active=true`. Firestore Rules cannot safely
+bootstrap the first administrator from an untrusted client.
+
+From the repository root, install the Admin SDK and authenticate with Google ADC:
+
+```powershell
+py -m pip install firebase-admin
+gcloud auth application-default login
+```
+
+The Google account used for ADC must have permission to write Firestore data in
+`smart-customer-ecc66`. Do not share credentials or service-account keys in chat
+or commit them to Git.
+
+Preview the profile first:
+
+```powershell
+py scripts/provision_user.py --uid "AUTH_UID" --email "admin@example.com" --name "Administrator" --role admin
+```
+
+After checking the preview, add `--confirm` to write it:
+
+```powershell
+py scripts/provision_user.py --uid "AUTH_UID" --email "admin@example.com" --name "Administrator" --role admin --confirm
+```
+
+For an operator, assign the exact camera document ID used by the application:
+
+```powershell
+py scripts/provision_user.py --uid "OPERATOR_UID" --email "operator@example.com" --name "Operator" --role operator --device-id "minimarket-main" --confirm
+```
+
+For a viewer:
+
+```powershell
+py scripts/provision_user.py --uid "VIEWER_UID" --email "viewer@example.com" --name "Viewer" --role viewer --confirm
+```
+
+The script updates existing profiles without replacing `createdAt`. It does not
+create Authentication accounts or change Authentication passwords. The script
+uses Application Default Credentials; no service-account JSON is stored in Git.
 
 ## Rollout and verification checklist
 
@@ -78,11 +116,12 @@ Before deploying rules:
 
 - Confirm at least one working administrator profile exists.
 - Confirm every existing profile has a valid role. Existing profiles without
-  `active` are treated as enabled during migration.
+  `active` remain enabled during migration.
 - Add `allowedDeviceIds: ["minimarket-main"]` to each operator who should
   control the current camera. Without this assignment, operator command writes
   are denied by design.
 - Confirm profile document IDs equal Authentication UIDs.
+- Confirm the command document ID matches the assigned device ID.
 - Deploy only after reviewing the rules against the live database.
 
 Test matrix:
@@ -97,10 +136,10 @@ Test matrix:
 - Any client: cannot write `visitor_activity` or `visitor_state`.
 - Unknown collection: denied.
 
-## Important deployment note
+## Deploy Firestore Rules
 
 Committing `firestore.rules` to GitHub does **not** deploy the rules to Firebase.
-Deploy separately after reviewing the migration checklist:
+After reviewing the migration checklist and ensuring the admin profile exists:
 
 ```powershell
 firebase login
