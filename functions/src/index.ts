@@ -75,7 +75,7 @@ async function auditSafely(
 }
 
 async function requireAnotherAdmin(
-  db: FirebaseFirestore.Firestore,
+  db: ReturnType<typeof getFirestore>,
   targetUid: string,
 ): Promise<void> {
   const target = await db.collection("users").doc(targetUid).get();
@@ -93,7 +93,7 @@ async function requireAnotherAdmin(
   }
 }
 
-function userPayload(user: UserRecord, roleData: FirebaseFirestore.DocumentData | undefined) {
+function userPayload(user: UserRecord, roleData: Record<string, unknown> | undefined) {
   return {
     uid: user.uid,
     email: user.email ?? "",
@@ -123,7 +123,7 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     const roleSnapshots = await db.getAll(
       ...page.users.map((user) => db.collection("users").doc(user.uid)),
     );
-    const roleByUid = new Map<string, FirebaseFirestore.DocumentData>();
+    const roleByUid = new Map<string, Record<string, unknown>>();
     for (let i = 0; i < page.users.length; i += 1) {
       roleByUid.set(page.users[i].uid, roleSnapshots[i].data() ?? {});
     }
@@ -137,12 +137,13 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
 
   if (action === "create") {
     const email = readString(data, "email", true)!;
-    const password = readString(data, "password", true)!;
-    const displayName = readString(data, "displayName") ?? "";
-    const role = readRole(data.role);
-    if (password.length < 8) {
+    const passwordValue = data.password;
+    if (typeof passwordValue !== "string" || passwordValue.length < 8) {
       throw new HttpsError("invalid-argument", "Password minimal 8 karakter.");
     }
+    const password = passwordValue;
+    const displayName = readString(data, "displayName") ?? "";
+    const role = readRole(data.role);
 
     const user = await auth.createUser({email, password, displayName, disabled: false});
     try {
