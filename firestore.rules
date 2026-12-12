@@ -36,7 +36,7 @@ service cloud.firestore {
         && (!('resetOccupancyAt' in data)
           || (data.resetOccupancyAt is int
             && data.resetOccupancyAt >= 0
-            && data.resetOccupancyAt <= request.time.toMillis()));
+            && data.resetOccupancyAt <= request.time.toMillis() + 300000));
     }
 
     function validActivityLog() {
@@ -58,13 +58,17 @@ service cloud.firestore {
         ])
         && data.actorUid == request.auth.uid
         && (!('actorEmail' in data) || data.actorEmail is string)
-        && data.action is string
-        && data.action.size() > 0
-        && data.action.size() <= 100
+        && data.action in ['camera.command.updated', 'settings.capacity.updated', 'settings.threshold.updated', 'settings.alerts.updated', 'visitor.occupancy.reset']
         && data.description is string
         && data.description.size() > 0
         && data.description.size() <= 1000
         && data.metadata is map
+        && data.metadata.keys().hasOnly(['cameraId', 'cameraEnabled', 'maxCapacity', 'alertThreshold', 'alertsEnabled'])
+        && (!('cameraId' in data.metadata) || data.metadata.cameraId == 'minimarket-main')
+        && (!('cameraEnabled' in data.metadata) || data.metadata.cameraEnabled is bool)
+        && (!('alertsEnabled' in data.metadata) || data.metadata.alertsEnabled is bool)
+        && (!('maxCapacity' in data.metadata) || (data.metadata.maxCapacity is int && data.metadata.maxCapacity >= 1 && data.metadata.maxCapacity <= 10000))
+        && (!('alertThreshold' in data.metadata) || (data.metadata.alertThreshold is int && data.metadata.alertThreshold >= 1 && data.metadata.alertThreshold <= 10000))
         && data.createdAt == request.time;
     }
 
