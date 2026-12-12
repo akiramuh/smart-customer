@@ -64,7 +64,7 @@ smart_customer_flutter/
 ├── computer_vision/
 │   ├── count_customers.py
 │   ├── requirements.txt
-│   └── yolo26n-pose.pt (diunduh otomatis jika belum tersedia)
+│   └── yolo26n.pt (diunduh otomatis jika belum tersedia)
 ├── lib/
 │   ├── auth/
 │   ├── models/
