@@ -33,9 +33,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--model", type=str, default=None,
         help=(
-            "Optional YOLO pose weights path "
-            "(default: yolo26n-pose.pt beside this script). "
-            "Must be a *-pose model to provide head and shoulder keypoints."
+            "Optional YOLO detection weights path "
+            "(default: yolo26n.pt beside this script)."
         ),
     )
     parser.add_argument(
@@ -79,16 +78,6 @@ def parse_args() -> argparse.Namespace:
         help="Show local debug video with bounding boxes. Disabled by default.",
     )
     return parser.parse_args()
-
-
-# Ultralytics COCO keypoint indices, in the order emitted by *-pose models.
-KEYPOINT_LEFT_EYE = 1
-KEYPOINT_RIGHT_EYE = 2
-KEYPOINT_LEFT_EAR = 3
-KEYPOINT_RIGHT_EAR = 4
-KEYPOINT_NOSE = 0
-KEYPOINT_LEFT_SHOULDER = 5
-KEYPOINT_RIGHT_SHOULDER = 6
 
 def local_date_key() -> str:
     return datetime.now().astimezone().date().isoformat()
@@ -326,35 +315,6 @@ def open_camera(index: int):
     return cv2.VideoCapture(index)
 
 
-def count_anchor_y(keypoints_xy: list[tuple[float, float]], confidence: list[float] | None) -> int | None:
-    """Return the vertical anchor used for crossing checks.
-
-    The anchor is based on the three-person skeleton points (nose + shoulders), but we
-    only accept detections when at least two shoulder keypoints are trusted enough to
-    count. This keeps counting stable even when a bounding box center drifts due to pose
-    changes or partial occlusion.
-    """
-    threshold = 0.5
-    valid_points: list[float] = []
-    shoulder_points = 0
-
-    for index in (KEYPOINT_NOSE, KEYPOINT_LEFT_SHOULDER, KEYPOINT_RIGHT_SHOULDER):
-        if index >= len(keypoints_xy):
-            continue
-        if confidence is not None and confidence[index] < threshold:
-            continue
-        x, y = keypoints_xy[index]
-        valid_points.append(float(y))
-        if index in (KEYPOINT_LEFT_SHOULDER, KEYPOINT_RIGHT_SHOULDER):
-            shoulder_points += 1
-
-    if shoulder_points < 2:
-        return None
-    if not valid_points:
-        return None
-    return int(sum(valid_points) / len(valid_points))
-
-
 def main() -> None:
     args = parse_args()
     if not 0.0 <= args.confidence <= 1.0:
@@ -402,9 +362,9 @@ def main() -> None:
     publisher.max_capacity = max_capacity
 
     script_dir = Path(__file__).resolve().parent
-    model_path = Path(args.model).expanduser() if args.model else script_dir / "yolo26n-pose.pt"
-    model_source = str(model_path) if model_path.exists() else (args.model or "yolo26n-pose.pt")
-    print(f"Loading YOLO pose model: {model_source}")
+    model_path = Path(args.model).expanduser() if args.model else script_dir / "yolo26n.pt"
+    model_source = str(model_path) if model_path.exists() else (args.model or "yolo26n.pt")
+    print(f"Loading YOLO detection model: {model_source}")
     model = YOLO(model_source)
 
     # Keep this process alive while the camera is disabled. It must continue
@@ -602,51 +562,15 @@ def main() -> None:
             )[0]
 
             boxes = result.boxes
-            keypoints = result.keypoints
-            if keypoints is None:
-                print(
-                    "The loaded model exposes no keypoints. Use a *-pose model such as "
-                    "yolo26n-pose.pt; falling back to bounding boxes only.",
-                    file=sys.stderr,
-                )
             if boxes is not None and boxes.id is not None:
                 xyxy = boxes.xyxy.cpu().tolist()
                 track_ids = boxes.id.int().cpu().tolist()
-                poses_by_id: dict[int, tuple[list[tuple[float, float]], list[float]]] = {}
-                if keypoints is not None and len(keypoints) == len(track_ids):
-                    poses_xy = keypoints.xy.cpu().tolist()
-                    poses_conf = (
-                        keypoints.conf.cpu().tolist() if keypoints.conf is not None else None
-                    )
-                    poses_by_id = {
-                        track_id: (
-                            pose_xy,
-                            poses_conf[position] if poses_conf is not None else [],
-                        )
-                        for position, (track_id, pose_xy) in enumerate(zip(track_ids, poses_xy))
-                    }
 
                 for coords, track_id in zip(xyxy, track_ids):
                     x1, y1, x2, y2 = (int(value) for value in coords)
                     center_x = (x1 + x2) // 2
                     center_y = (y1 + y2) // 2
-                    pose = poses_by_id.get(track_id)
-
-                    if pose is not None:
-                        pose_xy, pose_conf = pose
-                        count_y = count_anchor_y(pose_xy, pose_conf)
-                        if count_y is None:
-                            previous_centers.setdefault(track_id, center_y)
-                            if args.preview:
-                                cv2.rectangle(frame, (x1, y1), (x2, y2), (50, 210, 90), 2)
-                                cv2.circle(frame, (center_x, center_y), 4, (50, 210, 90), -1)
-                                cv2.putText(
-                                    frame, f"Person ID {track_id}", (x1, max(20, y1 - 8)),
-                                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (50, 210, 90), 2, cv2.LINE_AA,
-                                )
-                            continue
-                    else:
-                        count_y = center_y
+                    count_y = center_y
 
                     old_y = previous_centers.get(track_id)
 
