@@ -6,7 +6,7 @@ Modul Computer Vision mendeteksi dan melacak orang dari webcam, menghitung perge
 
 - `count_customers.py` — deteksi, tracking, penghitung masuk/keluar, kontrol kamera, dan publikasi data.
 - `requirements.txt` — dependency Python.
-- Model YOLO pose tidak disimpan di repository. Ultralytics akan mengunduh `yolo26n-pose.pt` saat pertama kali dijalankan jika model belum tersedia secara lokal.
+- Model `yolo26n.pt` tidak disimpan di repository. Ultralytics akan mengunduh model tersebut saat pertama kali dijalankan jika belum tersedia secara lokal.
 
 ## Persiapan (Windows PowerShell)
 
@@ -58,7 +58,7 @@ python .\computer_vision\count_customers.py --help
 ## Catatan
 
 - Default kamera adalah device index `0`.
-- Default model adalah `yolo26n-pose.pt`; model pose diperlukan untuk keypoint kepala dan bahu.
+- Default model adalah `yolo26n.pt` (YOLO26n object detection); penghitungan menggunakan titik tengah bounding box dan ID tracking dari ByteTrack.
 - Default interval heartbeat Firestore adalah 15 detik dan snapshot riwayat 60 detik.
 - Gunakan satu proses aktif untuk setiap `cameraId` agar data tidak saling menimpa.
 - Akurasi hitungan bergantung pada posisi kamera, pencahayaan, occlusion, dan stabilitas tracking. Lakukan kalibrasi sebelum digunakan operasional.
