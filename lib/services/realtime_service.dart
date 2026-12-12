@@ -22,20 +22,23 @@ class RealtimeService {
   CollectionReference<Map<String, dynamic>> get _collection =>
       _firestore.collection('visitor_activity');
 
+  static const String _currentDocumentId = 'current_minimarket-main';
+
   static DateTime? _readTime(Object? value) {
     if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
     return null;
   }
 
-  // Mengambil statistik pengunjung terbaru dari Firestore.
+  // Read the dedicated mutable current-state document. Do not infer the live
+  // state from the newest history snapshot: both can share a timestamp.
   Stream<CustomerStats> watchStats() {
     return _collection
-        .orderBy('timestamp', descending: true)
-        .limit(1)
+        .doc(_currentDocumentId)
         .snapshots(includeMetadataChanges: true)
         .map((snapshot) {
-      if (snapshot.docs.isEmpty) {
+      final data = snapshot.data();
+      if (data == null) {
         return CustomerStats(
           currentVisitors: 0,
           totalEntry: 0,
@@ -44,8 +47,6 @@ class RealtimeService {
           fromCache: snapshot.metadata.isFromCache,
         );
       }
-
-      final data = snapshot.docs.first.data();
 
       int readInt(String field) {
         final value = data[field];
@@ -67,14 +68,20 @@ class RealtimeService {
     });
   }
 
-  // Mengambil 24 snapshot terakhir beserta timestamp untuk grafik dashboard.
+  // Read recent snapshots, excluding the mutable current-state document.
+  // Fetch one extra document because the current document may be among the
+  // newest records and must not consume one of the 24 chart positions.
   Stream<List<CustomerChartPoint>> watchChartPoints() {
     return _collection
         .orderBy('timestamp', descending: true)
-        .limit(24)
+        .limit(25)
         .snapshots()
         .map((snapshot) {
-      final docs = snapshot.docs.toList().reversed;
+      final docs = snapshot.docs
+          .where((doc) => doc.id != _currentDocumentId)
+          .take(24)
+          .toList()
+          .reversed;
 
       return docs.map((doc) {
         final data = doc.data();
