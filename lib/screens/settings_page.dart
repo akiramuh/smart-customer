@@ -343,10 +343,18 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       body: ListView(
         children: [
-          const ListTile(
-            leading: Icon(Icons.account_circle),
-            title: Text('Profil Admin'),
-            subtitle: Text('Administrator'),
+          ListTile(
+            leading: const Icon(Icons.account_circle),
+            title: const Text('Profil Pengguna'),
+            subtitle: Text(
+              _role == 'admin'
+                  ? 'Peran: Administrator'
+                  : _role == 'operator'
+                      ? 'Peran: Operator'
+                      : _role == 'viewer'
+                          ? 'Peran: Viewer'
+                          : 'Peran belum dapat diverifikasi',
+            ),
           ),
           ListTile(
             leading: const Icon(Icons.notifications_active_outlined),
