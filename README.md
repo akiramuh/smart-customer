@@ -64,7 +64,7 @@ smart_customer_flutter/
 ├── computer_vision/
 │   ├── count_customers.py
 │   ├── requirements.txt
-│   └── yolo26n.pt
+│   └── yolo26n-pose.pt (diunduh otomatis jika belum tersedia)
 ├── lib/
 │   ├── auth/
 │   ├── models/
@@ -110,7 +110,7 @@ Di Firebase Console untuk proyek `smart-customer-ecc66`:
 1. Buka **Authentication → Sign-in method**.
 2. Aktifkan penyedia **Email/Password**.
 
-Aplikasi tidak menyediakan pendaftaran publik. Buat akun pertama dan role admin mengikuti bagian bootstrap di bawah; akun berikutnya dikelola melalui halaman Pengguna pada browser.
+Aplikasi tidak menyediakan pendaftaran publik maupun halaman manajemen pengguna. Buat akun dan atur role melalui Firebase Console mengikuti bagian bootstrap di bawah.
 
 ### 3. Bootstrap admin dan pengelolaan akun pada paket Spark
 
