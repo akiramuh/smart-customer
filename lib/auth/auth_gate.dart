@@ -46,32 +46,77 @@ class _RoleGate extends StatelessWidget {
   Widget build(BuildContext context) {
     final roleDocument = FirebaseFirestore.instance
         .collection('users')
-        .doc(user.uid)
-        .get();
+        .doc(user.uid);
 
-    return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      future: roleDocument,
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      // Listen continuously so an administrator's role/disabled changes
+      // revoke access in an already-open app, not only at the next login.
+      stream: roleDocument.snapshots(includeMetadataChanges: true),
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
           return const _LoadingScreen(message: 'Memverifikasi hak akses...');
         }
 
         if (snapshot.hasError) {
-          return _AccessMessage(
+          return const _AccessMessage(
             title: 'Tidak dapat memverifikasi akses',
-            message: 'Periksa koneksi internet dan aturan Firestore. UID: ${user.uid}',
+            message: 'Status akun tidak dapat diverifikasi. Periksa koneksi dan aturan Firestore, lalu coba lagi.',
             showSignOut: true,
           );
         }
 
-        final data = snapshot.data?.data();
-        final role = data?['role'];
-        const allowedRoles = {'admin', 'operator', 'viewer'};
-        if (data == null || role is! String || !allowedRoles.contains(role)) {
+        final document = snapshot.data;
+        if (document == null) {
+          return const _AccessMessage(
+            title: 'Tidak dapat memverifikasi akses',
+            message: 'Status akun belum tersedia. Pastikan koneksi internet aktif.',
+            showSignOut: true,
+          );
+        }
+
+        // Do not authorize from a cached role document. It may predate an
+        // administrator's revocation while the device was offline.
+        if (document.metadata.isFromCache) {
+          return const _AccessMessage(
+            title: 'Perlu koneksi internet',
+            message: 'Hubungkan perangkat ke internet agar status akun dapat diverifikasi sebelum membuka aplikasi.',
+            showSignOut: true,
+          );
+        }
+
+        final data = document.data();
+        if (!document.exists || data == null) {
           return _AccessMessage(
             title: 'Akun belum diberi akses',
-            message: 'Minta administrator menambahkan dokumen users/${user.uid} '
-                'dengan field role bernilai admin, operator, atau viewer.',
+            message: 'Minta administrator membuat dokumen users/${user.uid} dengan field role bernilai admin, operator, atau viewer.',
+            showSignOut: true,
+          );
+        }
+
+        final disabled = data['disabled'];
+        if (disabled == true) {
+          return const _AccessMessage(
+            title: 'Akun dinonaktifkan',
+            message: 'Akses akun ini telah dinonaktifkan. Hubungi administrator jika ini tidak sesuai.',
+            showSignOut: true,
+          );
+        }
+
+        if (disabled != null && disabled is! bool) {
+          return const _AccessMessage(
+            title: 'Konfigurasi akun tidak valid',
+            message: 'Field disabled pada dokumen akun harus berupa boolean. Hubungi administrator.',
+            showSignOut: true,
+          );
+        }
+
+        final role = data['role'];
+        const allowedRoles = {'admin', 'operator', 'viewer'};
+        if (role is! String || !allowedRoles.contains(role)) {
+          return _AccessMessage(
+            title: 'Akun belum diberi akses',
+            message: 'Minta administrator mengatur field role pada users/${user.uid} menjadi admin, operator, atau viewer.',
             showSignOut: true,
           );
         }
