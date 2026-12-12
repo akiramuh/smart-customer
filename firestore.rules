@@ -17,8 +17,8 @@ service cloud.firestore {
     }
 
     // Pengguna hanya dapat membaca dokumen role miliknya sendiri.
-    // Daftar pengguna dan perubahan role dilakukan melalui Cloud Function
-    // yang memverifikasi role admin menggunakan Firebase Admin SDK.
+    // Pengelolaan akun dan perubahan role dilakukan secara manual oleh
+    // administrator tepercaya melalui Firebase Console.
     match /users/{userId} {
       allow get: if signedIn() && request.auth.uid == userId;
       allow list: if false;
