@@ -1,34 +1,64 @@
 # Smart Customer — Computer Vision
 
-A first local prototype for people detection, tracking, and line-crossing counts using Ultralytics YOLO and ByteTrack.
+Modul Computer Vision mendeteksi dan melacak orang dari webcam, menghitung pergerakan masuk/keluar melalui virtual line, lalu mengirimkan statistik agregat ke Cloud Firestore.
 
-## Contents
+## Isi folder
 
-- `count_customers.py` — webcam person tracking and entry/exit line-crossing counts.
-- `requirements.txt` — Python package dependencies.
-- `yolo26n.pt` — place the model weights in this folder if you want to use a local copy. If the file is absent, Ultralytics may download the standard `yolo26n.pt` weights when online.
+- `count_customers.py` — deteksi, tracking, penghitung masuk/keluar, kontrol kamera, dan publikasi data.
+- `requirements.txt` — dependency Python.
+- Model YOLO pose tidak disimpan di repository. Ultralytics akan mengunduh `yolo26n-pose.pt` saat pertama kali dijalankan jika model belum tersedia secara lokal.
 
-## Setup (Windows PowerShell)
+## Persiapan (Windows PowerShell)
 
-From this folder, create/activate a virtual environment if needed, then run:
-
-```powershell
-python -m pip install -r requirements.txt
-python count_customers.py
-```
-
-Optional arguments:
+Jalankan dari root repository:
 
 ```powershell
-python count_customers.py --camera 1
-python count_customers.py --confidence 0.4 --line-ratio 0.55
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r .\computer_vision\requirements.txt
 ```
 
-Press `Q` while the video window is focused to stop.
+Jika virtual environment sudah aktif, cukup jalankan instalasi dependency.
 
-## Notes and limitations
+## Konfigurasi Firebase
 
-- This prototype counts a tracked person when their center crosses a horizontal line: top-to-bottom is counted as entry, bottom-to-top as exit. Position the camera so movement follows that convention, or adjust the line position with `--line-ratio`.
-- Tracker IDs can switch or be lost when people are occluded; line-crossing counts may therefore be imperfect. Test and calibrate camera placement before relying on the numbers.
-- Counts are currently displayed locally and printed in the terminal. **Firestore publishing is not implemented in this script yet.**
-- Do not commit the Python virtual environment (`.venv`). Keep dependencies in `requirements.txt` instead.
+Program menggunakan Firebase Admin SDK untuk menulis statistik agregat ke Firestore dan mengirim notifikasi melalui Firebase Cloud Messaging (FCM).
+
+Simpan service-account JSON di luar repository, misalnya:
+
+```text
+$HOME\firebase-keys\smart-customer-ecc66-service-account.json
+```
+
+Jangan pernah memasukkan service-account key ke Git. Alternatifnya, gunakan Application Default Credentials (ADC) yang sudah dikonfigurasi pada komputer.
+
+## Menjalankan
+
+Dari root repository, jalankan:
+
+```powershell
+python .\computer_vision\count_customers.py `
+  --credentials "$HOME\firebase-keys\smart-customer-ecc66-service-account.json" `
+  --project-id "smart-customer-ecc66" `
+  --camera-id "minimarket-main" `
+  --publish-seconds 15 `
+  --snapshot-seconds 60
+```
+
+Mode operasional berjalan secara headless: tidak menampilkan jendela video, bounding box, atau mengunggah frame kamera. Hanya statistik agregat yang dikirim ke Firestore.
+
+Untuk debugging lokal, tambahkan `--preview` agar jendela video ditampilkan. Hentikan proses dengan `Ctrl+C`.
+
+Lihat seluruh opsi melalui:
+
+```powershell
+python .\computer_vision\count_customers.py --help
+```
+
+## Catatan
+
+- Default kamera adalah device index `0`.
+- Default model adalah `yolo26n-pose.pt`; model pose diperlukan untuk keypoint kepala dan bahu.
+- Default interval heartbeat Firestore adalah 15 detik dan snapshot riwayat 60 detik.
+- Gunakan satu proses aktif untuk setiap `cameraId` agar data tidak saling menimpa.
+- Akurasi hitungan bergantung pada posisi kamera, pencahayaan, occlusion, dan stabilitas tracking. Lakukan kalibrasi sebelum digunakan operasional.
