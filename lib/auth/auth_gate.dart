@@ -121,7 +121,8 @@ class _RoleGate extends StatelessWidget {
           );
         }
 
-        return child;
+        // Recreate role-sensitive screens when an administrator changes a role.
+        return KeyedSubtree(key: ValueKey<String>(role), child: child);
       },
     );
   }
