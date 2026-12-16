@@ -334,7 +334,6 @@ class _HistoryPageState extends State<HistoryPage> {
                   onPressed: !_hasNextPage || _loading ? null : _nextPage,
                   icon: const Icon(Icons.chevron_right, size: 18),
                   label: const Text('Berikutnya'),
-                  iconAlignment: IconAlignment.end,
                 ),
               ],
             ),
