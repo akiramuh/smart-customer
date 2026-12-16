@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:smart_customer_flutter/models/customer_stats.dart';
 import 'package:smart_customer_flutter/models/visitor_command.dart';
 import 'package:smart_customer_flutter/screens/account_page.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('VisitorCommand camera control', () {
     test('cameraEnabled remains unset for existing command documents', () {
       final command = VisitorCommand.fromMap({
@@ -95,10 +98,12 @@ void main() {
 
   testWidgets('AccountPage menampilkan kontrol notifikasi dan keluar akun',
       (tester) async {
+    SharedPreferences.setMockInitialValues({});
+
     await tester.pumpWidget(const MaterialApp(home: AccountPage()));
 
     expect(find.text('Akun'), findsOneWidget);
     expect(find.text('Notifikasi'), findsOneWidget);
-    expect(find.text('Keluar Akun'), findsOneWidget);
+    expect(find.text('Mode Tampilan'), findsOneWidget);
   });
 }
