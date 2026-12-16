@@ -61,7 +61,99 @@ class ApiService {
     });
   }
 
-  /// A reactive list of real historical readings for the History page.
+
+  /// Loads one bounded page of history. The cursor is the last document
+  /// consumed, so live-state documents can be skipped without losing records.
+  Future<CustomerHistoryPage> fetchHistoryPage({
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int pageSize = 10,
+  }) async {
+    if (pageSize < 1 || pageSize > 20) {
+      throw ArgumentError.value(pageSize, 'pageSize', 'Must be between 1 and 20.');
+    }
+
+    Query<Map<String, dynamic>> query = _collection
+        .orderBy('timestamp', descending: true)
+        .limit(pageSize + 1);
+    if (startAfter != null) {
+      query = query.startAfterDocument(startAfter);
+    }
+
+    final events = <CustomerEvent>[];
+    DocumentSnapshot<Map<String, dynamic>>? lastScanned;
+    var hasMoreInBatch = false;
+
+    while (events.length < pageSize) {
+      final snapshot = await query.get();
+      if (snapshot.docs.isEmpty) break;
+
+      for (var index = 0; index < snapshot.docs.length; index++) {
+        final doc = snapshot.docs[index];
+        lastScanned = doc;
+        final event = _historyEventFromDocument(doc);
+        if (event != null) events.add(event);
+
+        if (events.length == pageSize) {
+          hasMoreInBatch = index < snapshot.docs.length - 1;
+          break;
+        }
+      }
+
+      if (events.length == pageSize || snapshot.docs.length < pageSize + 1) {
+        break;
+      }
+
+      query = _collection
+          .orderBy('timestamp', descending: true)
+          .startAfterDocument(lastScanned!)
+          .limit(pageSize + 1);
+    }
+
+    var hasMore = hasMoreInBatch;
+    if (!hasMore && lastScanned != null) {
+      final next = await _collection
+          .orderBy('timestamp', descending: true)
+          .startAfterDocument(lastScanned)
+          .limit(1)
+          .get();
+      hasMore = next.docs.isNotEmpty;
+    }
+
+    return CustomerHistoryPage(
+      records: events,
+      nextCursor: lastScanned,
+      hasMore: hasMore,
+    );
+  }
+
+  CustomerEvent? _historyEventFromDocument(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    if (doc.id.startsWith('current_')) return null;
+
+    final data = doc.data();
+    if (data['isSnapshot'] == false) return null;
+
+    final timestamp = _readTime(data['timestamp']);
+    if (timestamp == null) return null;
+
+    final visitors = _readInt(data['jumlahDiDalam']).clamp(0, 1000000).toInt();
+    final capacity = _readInt(data['maxCapacity']);
+    final safeCapacity = capacity > 0 ? capacity : 40;
+    final declaredStatus = data['densityStatus'];
+
+    return CustomerEvent(
+      time: _formatHistoryTime(timestamp.toLocal()),
+      customersInside: visitors,
+      densityStatus: declaredStatus is String && declaredStatus.isNotEmpty
+          ? declaredStatus
+          : _densityStatus(visitors, safeCapacity),
+      timestamp: timestamp.toLocal(),
+      maxCapacity: safeCapacity,
+    );
+  }
+
+  /// A reactive list of real historical readings for analytics and legacy callers.
   Stream<List<CustomerEvent>> watchHistory() {
     return _watchRecords().map((records) {
       return records
@@ -186,4 +278,17 @@ class _HistoryRecord {
   final int customersInside;
   final int maxCapacity;
   final String densityStatus;
+}
+
+/// A single page of history records plus the Firestore cursor for the next page.
+class CustomerHistoryPage {
+  const CustomerHistoryPage({
+    required this.records,
+    required this.nextCursor,
+    required this.hasMore,
+  });
+
+  final List<CustomerEvent> records;
+  final DocumentSnapshot<Map<String, dynamic>>? nextCursor;
+  final bool hasMore;
 }
