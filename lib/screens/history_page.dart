@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../models/customer_event.dart';
@@ -12,78 +13,85 @@ class HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<HistoryPage> {
-  late final Stream<List<CustomerEvent>> _historyStream =
-      ApiService().watchHistory();
-  DateTimeRange? _range;
-  String _densityFilter = 'Semua';
+  static const int _pageSize = 10;
 
-  Future<void> _pickRange() async {
-    final now = DateTime.now();
-    final initial = _range ??
-        DateTimeRange(
-          start: DateTime(now.year, now.month, now.day)
-              .subtract(const Duration(days: 6)),
-          end: DateTime(now.year, now.month, now.day),
-        );
-    final selected = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(now.year - 5),
-      lastDate: DateTime(now.year, now.month, now.day),
-      initialDateRange: initial,
-      helpText: 'Pilih periode riwayat',
-      saveText: 'Terapkan',
-    );
-    if (selected != null && mounted) setState(() => _range = selected);
+  final ApiService _api = ApiService();
+  final List<DocumentSnapshot<Map<String, dynamic>>?> _pageStarts = [null];
+
+  List<CustomerEvent> _records = const [];
+  DocumentSnapshot<Map<String, dynamic>>? _nextCursor;
+  bool _hasNextPage = false;
+  bool _loading = true;
+  String? _error;
+  int _pageIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPage(startAfter: null);
   }
 
-  List<CustomerEvent> _filter(List<CustomerEvent> records) {
-    final range = _range;
-    return records.where((record) {
-      final timestamp = record.timestamp?.toLocal();
-      if (range != null) {
-        final start =
-            DateTime(range.start.year, range.start.month, range.start.day);
-        final endExclusive =
-            DateTime(range.end.year, range.end.month, range.end.day)
-                .add(const Duration(days: 1));
-        if (timestamp == null ||
-            timestamp.isBefore(start) ||
-            !timestamp.isBefore(endExclusive)) {
-          return false;
+  Future<void> _loadPage({
+    required DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    bool addPageStart = false,
+    bool previousPage = false,
+  }) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final page = await _api.fetchHistoryPage(
+        startAfter: startAfter,
+        pageSize: _pageSize,
+      );
+      if (!mounted) return;
+
+      setState(() {
+        _records = page.records;
+        _nextCursor = page.nextCursor;
+        _hasNextPage = page.hasMore;
+        _loading = false;
+
+        if (addPageStart) {
+          _pageStarts.add(startAfter);
+          _pageIndex++;
+        } else if (previousPage && _pageIndex > 0) {
+          _pageIndex--;
         }
-      }
-      return _densityFilter == 'Semua' ||
-          record.densityStatus.toUpperCase() == _densityFilter.toUpperCase();
-    }).toList(growable: false);
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'Gagal memuat riwayat. Periksa koneksi dan izin Firestore.';
+      });
+      debugPrint('History pagination error: $error');
+    }
   }
 
-  String _date(DateTime value) =>
-      value.day.toString().padLeft(2, '0') +
-      '/' +
-      value.month.toString().padLeft(2, '0') +
-      '/' +
-      value.year.toString();
-
-  String _rangeLabel() {
-    final range = _range;
-    if (range == null) return 'Semua tanggal';
-    return _date(range.start) + ' – ' + _date(range.end);
+  void _nextPage() {
+    final cursor = _nextCursor;
+    if (_loading || !_hasNextPage || cursor == null) return;
+    _loadPage(startAfter: cursor, addPageStart: true);
   }
 
-  void _export(List<CustomerEvent> records) {
-    final rows = <List<Object?>>[
-      ['Waktu', 'Jumlah pengunjung di dalam', 'Kapasitas maksimum', 'Kepadatan'],
-      ...records.map((record) => <Object?>[
-            record.timestamp?.toLocal().toIso8601String() ?? record.time,
-            record.customersInside,
-            record.maxCapacity,
-            record.densityStatus,
-          ]),
-    ];
-    downloadCsv('smart-customer-riwayat.csv', rows);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Ekspor ' + records.length.toString() + ' baris dimulai.')),
+  void _previousPage() {
+    if (_loading || _pageIndex == 0) return;
+    _loadPage(
+      startAfter: _pageStarts[_pageIndex - 1],
+      previousPage: true,
     );
+  }
+
+  String _formatDate(DateTime value) {
+    final local = value.toLocal();
+    final day = local.day.toString().padLeft(2, '0');
+    final month = local.month.toString().padLeft(2, '0');
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '$day/$month/${local.year} $hour:$minute';
   }
 
   Color _statusColor(String status) {
@@ -99,173 +107,239 @@ class _HistoryPageState extends State<HistoryPage> {
     }
   }
 
+  void _exportCurrentPage() {
+    if (_records.isEmpty) return;
+
+    final rows = <List<Object?>>[
+      ['Waktu', 'Jumlah pengunjung di dalam', 'Kapasitas maksimum', 'Kepadatan'],
+      ..._records.map((record) => <Object?>[
+            record.timestamp == null
+                ? record.time
+                : _formatDate(record.timestamp!),
+            record.customersInside,
+            record.maxCapacity,
+            record.densityStatus,
+          ]),
+    ];
+
+    downloadCsv('smart-customer-riwayat-halaman-${_pageIndex + 1}.csv', rows);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Ekspor ${_records.length} baris pada halaman ini dimulai.'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Riwayat'),
         backgroundColor: Colors.white,
+        actions: [
+          IconButton(
+            tooltip: 'Muat ulang',
+            onPressed: _loading
+                ? null
+                : () => _loadPage(startAfter: _pageStarts[_pageIndex]),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
-      body: StreamBuilder<List<CustomerEvent>>(
-        stream: _historyStream,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting &&
-              !snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Gagal memuat riwayat dari Firestore. Periksa koneksi dan izin akses.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            );
-          }
-
-          final allRecords = snapshot.data ?? const <CustomerEvent>[];
-          final records = _filter(allRecords);
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
-                child: Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: _pickRange,
-                      icon: const Icon(Icons.date_range_rounded),
-                      label: Text(_rangeLabel()),
-                    ),
-                    SizedBox(
-                      width: 160,
-                      child: DropdownButtonFormField<String>(
-                        value: _densityFilter,
-                        decoration: const InputDecoration(
-                          labelText: 'Kepadatan',
-                          border: OutlineInputBorder(),
-                          isDense: true,
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Data Aktivitas Pengunjung',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
                         ),
-                        items: const [
-                          DropdownMenuItem(value: 'Semua', child: Text('Semua status')),
-                          DropdownMenuItem(value: 'SEPI', child: Text('Sepi')),
-                          DropdownMenuItem(value: 'NORMAL', child: Text('Normal')),
-                          DropdownMenuItem(value: 'RAMAI', child: Text('Ramai')),
-                          DropdownMenuItem(value: 'SANGAT RAMAI', child: Text('Sangat ramai')),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) setState(() => _densityFilter = value);
-                        },
                       ),
-                    ),
-                    if (_range != null || _densityFilter != 'Semua')
-                      TextButton.icon(
-                        onPressed: () => setState(() {
-                          _range = null;
-                          _densityFilter = 'Semua';
-                        }),
-                        icon: const Icon(Icons.close_rounded),
-                        label: const Text('Reset filter'),
+                      SizedBox(height: 4),
+                      Text(
+                        'Data terbaru ditampilkan terlebih dahulu.',
+                        style: TextStyle(color: Color(0xFF667085), fontSize: 12),
                       ),
-                    FilledButton.icon(
-                      onPressed: records.isEmpty ? null : () => _export(records),
-                      icon: const Icon(Icons.download_rounded),
-                      label: const Text('Ekspor CSV'),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    records.length.toString() +
-                        ' dari ' +
-                        allRecords.length.toString() +
-                        ' snapshot · ' +
-                        _rangeLabel(),
-                    style: const TextStyle(
-                      color: Color(0xFF667085),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    ],
                   ),
                 ),
-              ),
-              Expanded(
-                child: records.isEmpty
-                    ? const Center(
+                OutlinedButton.icon(
+                  onPressed: _records.isEmpty || _loading
+                      ? null
+                      : _exportCurrentPage,
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('Ekspor CSV'),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _loading && _records.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                    ? Center(
                         child: Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text(
-                            'Tidak ada riwayat yang cocok dengan filter. Ubah tanggal atau status kepadatan.',
-                            textAlign: TextAlign.center,
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(_error!, textAlign: TextAlign.center),
+                              const SizedBox(height: 12),
+                              FilledButton.icon(
+                                onPressed: () => _loadPage(
+                                  startAfter: _pageStarts[_pageIndex],
+                                ),
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Coba lagi'),
+                              ),
+                            ],
                           ),
                         ),
                       )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                        itemCount: records.length,
-                        itemBuilder: (context, index) {
-                          final event = records[index];
-                          final statusColor = _statusColor(event.densityStatus);
-                          final timestamp = event.timestamp?.toLocal();
-                          final timeLabel = timestamp == null
-                              ? event.time
-                              : _date(timestamp) +
-                                  ' · ' +
-                                  timestamp.hour.toString().padLeft(2, '0') +
-                                  ':' +
-                                  timestamp.minute.toString().padLeft(2, '0');
-
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 9),
-                            child: ListTile(
-                              leading: const CircleAvatar(
-                                backgroundColor: Color(0xFFE3F2FD),
-                                child: Icon(
-                                  Icons.people,
-                                  color: Color(0xFF1565C0),
-                                ),
-                              ),
-                              title: Text(
-                                event.customersInside.toString() + ' orang',
-                                style: const TextStyle(fontWeight: FontWeight.bold),
-                              ),
-                              subtitle: Text(
-                                timeLabel + ' · Kapasitas ' + event.maxCapacity.toString(),
-                              ),
-                              trailing: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: statusColor.withValues(alpha: 0.10),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Text(
-                                  event.densityStatus,
-                                  style: TextStyle(
-                                    color: statusColor,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 11,
+                    : _records.isEmpty
+                        ? const Center(
+                            child: Text('Belum ada data riwayat pengunjung.'),
+                          )
+                        : Stack(
+                            children: [
+                              SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                                scrollDirection: Axis.horizontal,
+                                child: SingleChildScrollView(
+                                  child: DataTable(
+                                    headingRowColor: WidgetStateProperty.all(
+                                      const Color(0xFFF2F4F7),
+                                    ),
+                                    columnSpacing: 34,
+                                    horizontalMargin: 16,
+                                    columns: const [
+                                      DataColumn(
+                                        label: Text(
+                                          'Waktu',
+                                          style: TextStyle(fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                      DataColumn(
+                                        label: Text(
+                                          'Pengunjung',
+                                          style: TextStyle(fontWeight: FontWeight.w800),
+                                        ),
+                                        numeric: true,
+                                      ),
+                                      DataColumn(
+                                        label: Text(
+                                          'Kapasitas',
+                                          style: TextStyle(fontWeight: FontWeight.w800),
+                                        ),
+                                        numeric: true,
+                                      ),
+                                      DataColumn(
+                                        label: Text(
+                                          'Kepadatan',
+                                          style: TextStyle(fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                    ],
+                                    rows: _records.map((record) {
+                                      final color = _statusColor(record.densityStatus);
+                                      return DataRow(
+                                        cells: [
+                                          DataCell(
+                                            Text(
+                                              record.timestamp == null
+                                                  ? record.time
+                                                  : _formatDate(record.timestamp!),
+                                            ),
+                                          ),
+                                          DataCell(
+                                            Text(
+                                              record.customersInside.toString(),
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                          DataCell(Text(record.maxCapacity.toString())),
+                                          DataCell(
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 6,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: color.withValues(alpha: 0.10),
+                                                borderRadius: BorderRadius.circular(20),
+                                              ),
+                                              child: Text(
+                                                record.densityStatus,
+                                                style: TextStyle(
+                                                  color: color,
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 11,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    }).toList(),
                                   ),
                                 ),
                               ),
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          );
-        },
+                              if (_loading)
+                                const Positioned(
+                                  top: 8,
+                                  right: 24,
+                                  child: SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  ),
+                                ),
+                            ],
+                          ),
+          ),
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: Color(0xFFE4E7EC))),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  'Halaman ${_pageIndex + 1} · ${_records.length} data',
+                  style: const TextStyle(
+                    color: Color(0xFF667085),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                OutlinedButton.icon(
+                  onPressed: _pageIndex == 0 || _loading ? null : _previousPage,
+                  icon: const Icon(Icons.chevron_left, size: 18),
+                  label: const Text('Sebelumnya'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: !_hasNextPage || _loading ? null : _nextPage,
+                  icon: const Icon(Icons.chevron_right, size: 18),
+                  label: const Text('Berikutnya'),
+                  iconAlignment: IconAlignment.end,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
