@@ -8,7 +8,10 @@ class AppThemeController extends ChangeNotifier {
   static final AppThemeController instance = AppThemeController._();
 
   static const String _storageKey = 'app_theme_mode';
-  final SharedPreferencesAsync _preferences = SharedPreferencesAsync();
+
+  // Lazy initialization lets screens and widget tests read the current theme
+  // without requiring the SharedPreferences platform plugin to be initialized.
+  late final SharedPreferencesAsync _preferences = SharedPreferencesAsync();
 
   ThemeMode _themeMode = ThemeMode.system;
 
