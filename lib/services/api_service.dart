@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/customer_event.dart';
+import '../models/customer_stats.dart';
 
 /// Reads historical visitor snapshots produced by the Python CV process.
 ///
@@ -17,14 +18,35 @@ class ApiService {
   CollectionReference<Map<String, dynamic>> get _collection =>
       _firestore.collection('visitor_activity');
 
+  /// When no date range is supplied, keep legacy callers bounded. The
+  /// Analytics screen always supplies a date range and therefore reads every
+  /// matching document rather than silently stopping at the newest 500.
   static const int _maxRecords = 500;
 
-  Stream<List<_HistoryRecord>> _watchRecords() {
-    return _collection
-        .orderBy('timestamp', descending: true)
-        .limit(_maxRecords)
-        .snapshots()
-        .map((snapshot) {
+  Stream<List<_HistoryRecord>> _watchRecords({
+    DateTime? startAt,
+    DateTime? endBefore,
+  }) {
+    Query<Map<String, dynamic>> query =
+        _collection.orderBy('timestamp', descending: true);
+
+    if (startAt != null) {
+      query = query.where(
+        'timestamp',
+        isGreaterThanOrEqualTo: Timestamp.fromDate(startAt),
+      );
+    }
+    if (endBefore != null) {
+      query = query.where(
+        'timestamp',
+        isLessThan: Timestamp.fromDate(endBefore),
+      );
+    }
+    if (startAt == null && endBefore == null) {
+      query = query.limit(_maxRecords);
+    }
+
+    return query.snapshots().map((snapshot) {
       final records = <_HistoryRecord>[];
 
       for (final doc in snapshot.docs) {
@@ -39,19 +61,18 @@ class ApiService {
         final timestamp = _readTime(data['timestamp']);
         if (timestamp == null) continue;
 
-        final visitors = _readInt(data['jumlahDiDalam']).clamp(0, 1000000).toInt();
+        final visitors =
+            _readInt(data['jumlahDiDalam']).clamp(0, 1000000).toInt();
         final capacity = _readInt(data['maxCapacity']);
         final safeCapacity = capacity > 0 ? capacity : 40;
-        final declaredStatus = data['densityStatus'];
 
         records.add(
           _HistoryRecord(
             timestamp: timestamp.toLocal(),
             customersInside: visitors,
             maxCapacity: safeCapacity,
-            densityStatus: declaredStatus is String && declaredStatus.isNotEmpty
-                ? declaredStatus
-                : _densityStatus(visitors, safeCapacity),
+            densityStatus:
+                CustomerStats.densityStatusFor(visitors, safeCapacity),
           ),
         );
       }
@@ -60,7 +81,6 @@ class ApiService {
       return records;
     });
   }
-
 
   /// Loads one bounded page of history. The cursor is the last document
   /// consumed, so live-state documents can be skipped without losing records.
@@ -140,22 +160,25 @@ class ApiService {
     final visitors = _readInt(data['jumlahDiDalam']).clamp(0, 1000000).toInt();
     final capacity = _readInt(data['maxCapacity']);
     final safeCapacity = capacity > 0 ? capacity : 40;
-    final declaredStatus = data['densityStatus'];
 
     return CustomerEvent(
       time: _formatHistoryTime(timestamp.toLocal()),
       customersInside: visitors,
-      densityStatus: declaredStatus is String && declaredStatus.isNotEmpty
-          ? declaredStatus
-          : _densityStatus(visitors, safeCapacity),
+      densityStatus: CustomerStats.densityStatusFor(visitors, safeCapacity),
       timestamp: timestamp.toLocal(),
       maxCapacity: safeCapacity,
     );
   }
 
-  /// A reactive list of real historical readings for analytics and legacy callers.
-  Stream<List<CustomerEvent>> watchHistory() {
-    return _watchRecords().map((records) {
+  /// A reactive list of real historical readings.
+  ///
+  /// Pass a start and exclusive end timestamp for date-bounded analytics.
+  /// Without a range, legacy callers receive the newest 500 records.
+  Stream<List<CustomerEvent>> watchHistory({
+    DateTime? startAt,
+    DateTime? endBefore,
+  }) {
+    return _watchRecords(startAt: startAt, endBefore: endBefore).map((records) {
       return records
           .map(
             (record) => CustomerEvent(
@@ -171,8 +194,11 @@ class ApiService {
   }
 
   /// A reactive summary computed from the same historical readings.
-  Stream<AnalyticsSummary> watchAnalyticsSummary() {
-    return _watchRecords().map(_summarize);
+  Stream<AnalyticsSummary> watchAnalyticsSummary({
+    DateTime? startAt,
+    DateTime? endBefore,
+  }) {
+    return _watchRecords(startAt: startAt, endBefore: endBefore).map(_summarize);
   }
 
   // Kept as Future methods for compatibility with any existing callers.
@@ -190,14 +216,6 @@ class ApiService {
   static int _readInt(Object? value) {
     if (value is num && value.isFinite) return value.toInt();
     return 0;
-  }
-
-  static String _densityStatus(int visitors, int capacity) {
-    final ratio = visitors / capacity;
-    if (ratio < 0.10) return 'SEPI';
-    if (ratio < 0.50) return 'NORMAL';
-    if (ratio < 0.80) return 'RAMAI';
-    return 'SANGAT RAMAI';
   }
 
   static String _formatHistoryTime(DateTime timestamp) {
