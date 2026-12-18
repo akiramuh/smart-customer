@@ -249,6 +249,11 @@ class FirestorePublisher:
         print(f"Restored state: inside={current}, entries_today={entries}, exits_today={exits}")
         return entries, exits, current, today
 
+    def _next_updated_at_ms(self) -> int:
+        previous = self.local_store.load_state(self.camera_id)
+        previous_ms = int(previous["updated_at_ms"]) if previous else 0
+        return max(int(time.time() * 1000), previous_ms + 1)
+
     def persist_local_state(
         self,
         entries: int,
@@ -258,7 +263,7 @@ class FirestorePublisher:
         sensor_online: bool,
     ) -> int:
         """Commit the current aggregate locally before any network operation."""
-        updated_at_ms = int(time.time() * 1000)
+        updated_at_ms = self._next_updated_at_ms()
         self.local_store.save_state(
             self.camera_id,
             date_key=local_date_key(),
@@ -376,7 +381,7 @@ class FirestorePublisher:
         force_snapshot: bool = False,
     ) -> None:
         """Persist locally, queue historical sample, and attempt cloud sync."""
-        now_ms = int(time.time() * 1000)
+        now_ms = self._next_updated_at_ms()
         date_key = local_date_key()
         self.local_store.save_state(
             self.camera_id,
