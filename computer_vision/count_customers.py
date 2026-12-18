@@ -154,6 +154,10 @@ class FirestorePublisher:
         self._sync_executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="smart-customer-firestore-sync"
         )
+        self._alert_executor = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="smart-customer-fcm"
+        )
+        self._alert_future = None
 
     @staticmethod
     def _to_int(value: Any) -> int:
@@ -366,9 +370,30 @@ class FirestorePublisher:
         finally:
             store.close()
 
+    def schedule_crowd_alert(self, current_inside: int, threshold: int) -> bool:
+        """Send FCM on a worker so notification network waits never block counting."""
+        if self._alert_future is not None and not self._alert_future.done():
+            return False
+        self._alert_future = self._alert_executor.submit(
+            send_crowd_alert, current_inside, threshold, self.camera_id
+        )
+        return True
+
+    def poll_crowd_alert(self) -> tuple[bool, str | Exception] | None:
+        """Return a completed alert result and clear its future."""
+        if self._alert_future is None or not self._alert_future.done():
+            return None
+        future = self._alert_future
+        self._alert_future = None
+        try:
+            return True, future.result()
+        except Exception as exc:  # noqa: BLE001 - main loop will retry after backoff.
+            return False, exc
+
     def close(self) -> None:
-        """Wait for the final sync attempt and release its worker."""
+        """Wait for outstanding network workers and release their resources."""
         self._sync_executor.shutdown(wait=True, cancel_futures=False)
+        self._alert_executor.shutdown(wait=True, cancel_futures=False)
 
 
     def publish(
@@ -462,7 +487,7 @@ class CommandReader:
         if time.monotonic() < self._next_retry_at:
             return {}
         try:
-            snap = self.command_ref.get(timeout=2)
+            snap = self.command_ref.get(timeout=0.5)
         except Exception as exc:  # noqa: BLE001 - a transient read error must not stop counting.
             self.last_read_error = str(exc)
             self._next_retry_at = time.monotonic() + self._retry_delay
@@ -862,28 +887,28 @@ def main() -> None:
                         )
 
             now = time.monotonic()
+            alert_result = publisher.poll_crowd_alert()
+            if alert_result is not None:
+                alert_succeeded, alert_detail = alert_result
+                if alert_succeeded:
+                    print(
+                        f"FCM crowd alert sent to topic '{FCM_ALERT_TOPIC}': {alert_detail}"
+                    )
+                    alert_pending = False
+                else:
+                    print(
+                        f"FCM alert send failed; will retry: {alert_detail}",
+                        file=sys.stderr,
+                    )
+
             if (
                 alerts_enabled
                 and alert_pending
                 and current_inside >= alert_threshold
                 and now - last_alert_attempt >= 10.0
             ):
-                last_alert_attempt = now
-                try:
-                    message_id = send_crowd_alert(
-                        current_inside,
-                        alert_threshold,
-                        args.camera_id.strip(),
-                    )
-                    print(
-                        f"FCM crowd alert sent to topic '{FCM_ALERT_TOPIC}': {message_id}"
-                    )
-                    alert_pending = False
-                except Exception as exc:  # noqa: BLE001
-                    print(
-                        f"FCM alert send failed; will retry: {exc}",
-                        file=sys.stderr,
-                    )
+                if publisher.schedule_crowd_alert(current_inside, alert_threshold):
+                    last_alert_attempt = now
 
             today = local_date_key()
             if today != active_date:
