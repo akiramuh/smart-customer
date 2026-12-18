@@ -18,8 +18,15 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from datetime import timezone
 
 import cv2
+
+try:
+    from .offline_store import OfflineStore
+except ImportError:  # Supports running this file directly from the repository root.
+    from offline_store import OfflineStore
+
 import firebase_admin
 from firebase_admin import credentials, firestore, messaging
 from ultralytics import YOLO
@@ -74,6 +81,10 @@ def parse_args() -> argparse.Namespace:
         help="Historical chart snapshot interval in seconds (default: 60).",
     )
     parser.add_argument(
+        "--local-db", default=None,
+        help="SQLite path for offline state/outbox (default: computer_vision/data/smart_customer_<camera-id>.sqlite3).",
+    )
+    parser.add_argument(
         "--preview", action="store_true",
         help="Show local debug video with bounding boxes. Disabled by default.",
     )
@@ -117,37 +128,188 @@ def create_firestore_client(args: argparse.Namespace):
 
 
 class FirestorePublisher:
-    """Persists a durable current state and periodically writes chart snapshots."""
+    """Stores state/outbox locally first, then retries idempotent Firestore sync."""
 
-    def __init__(self, db: Any, camera_id: str, max_capacity: int, snapshot_seconds: float):
+    def __init__(
+        self,
+        db: Any,
+        camera_id: str,
+        max_capacity: int,
+        snapshot_seconds: float,
+        local_store: OfflineStore,
+    ):
         self.db = db
         self.camera_id = camera_id
         self.max_capacity = max_capacity
         self.snapshot_seconds = snapshot_seconds
+        self.local_store = local_store
         self.state_ref = db.collection("visitor_state").document(camera_id)
         self.activity_collection = db.collection("visitor_activity")
         self.current_activity_ref = self.activity_collection.document(f"current_{camera_id}")
-        self.last_snapshot_at = 0.0
-
-    def load_state(self) -> tuple[int, int, int, str]:
-        """Return entries today, exits today, current occupancy and current date key."""
-        today = local_date_key()
-        snap = self.state_ref.get()
-        data = snap.to_dict() or {}
-        current = max(0, self._to_int(data.get("jumlahDiDalam")))
-        saved_date = data.get("dateKey")
-        if saved_date == today:
-            entries = max(0, self._to_int(data.get("totalMasuk")))
-            exits = max(0, self._to_int(data.get("totalKeluar")))
-        else:
-            # Daily entry/exit counters reset at local midnight; occupancy is retained.
-            entries, exits = 0, 0
-        print(f"Restored state: inside={current}, entries_today={entries}, exits_today={exits}")
-        return entries, exits, current, today
+        self._sync_retry_seconds = 1.0
+        self._next_sync_at = 0.0
 
     @staticmethod
     def _to_int(value: Any) -> int:
         return int(value) if isinstance(value, (int, float)) else 0
+
+    @staticmethod
+    def _timestamp_ms(value: Any) -> int:
+        if isinstance(value, (int, float)):
+            return int(value)
+        if hasattr(value, "timestamp"):
+            try:
+                return int(value.timestamp() * 1000)
+            except (TypeError, ValueError, OSError):
+                return 0
+        return 0
+
+    def load_state(self) -> tuple[int, int, int, str]:
+        """Restore the newest local/cloud state; local dirty state always wins."""
+        today = local_date_key()
+        local = self.local_store.load_state(self.camera_id)
+        remote_data: dict[str, Any] | None = None
+
+        try:
+            remote_snapshot = self.state_ref.get(timeout=5)
+            if remote_snapshot.exists:
+                remote_data = remote_snapshot.to_dict() or {}
+        except Exception as exc:  # noqa: BLE001 - offline startup is supported.
+            print(f"Firestore unavailable during startup; using SQLite state: {exc}", file=sys.stderr)
+
+        selected: dict[str, Any] | None = None
+        if local and not bool(local.get("is_synced")):
+            selected = local
+            print("Restored local state with pending Firestore sync.")
+        elif remote_data is not None:
+            remote_updated = self._to_int(remote_data.get("updatedAtMillis"))
+            if not remote_updated:
+                remote_updated = self._timestamp_ms(remote_data.get("timestamp"))
+            local_updated = self._to_int(local.get("updated_at_ms")) if local else 0
+
+            if local and local_updated > remote_updated:
+                selected = local
+                print("Restored newer SQLite state; Firestore will be updated.")
+            else:
+                selected = {
+                    "date_key": remote_data.get("dateKey") or today,
+                    "entries": self._to_int(remote_data.get("totalMasuk")),
+                    "exits": self._to_int(remote_data.get("totalKeluar")),
+                    "current_inside": self._to_int(remote_data.get("jumlahDiDalam")),
+                    "max_capacity": self._to_int(remote_data.get("maxCapacity")) or self.max_capacity,
+                    "sensor_online": bool(remote_data.get("sensorOnline", False)),
+                    "updated_at_ms": remote_updated or int(time.time() * 1000),
+                    "is_synced": 1,
+                }
+                self.local_store.save_state(
+                    self.camera_id,
+                    date_key=str(selected["date_key"]),
+                    entries=selected["entries"],
+                    exits=selected["exits"],
+                    current_inside=selected["current_inside"],
+                    max_capacity=selected["max_capacity"],
+                    sensor_online=selected["sensor_online"],
+                    updated_at_ms=selected["updated_at_ms"],
+                    is_synced=True,
+                )
+                print("Restored state from Firestore.")
+        elif local:
+            selected = local
+            print("Firestore is offline; restored state from SQLite.")
+        else:
+            print("No local/cloud state available; starting counters at zero.")
+
+        selected = selected or {
+            "date_key": today,
+            "entries": 0,
+            "exits": 0,
+            "current_inside": 0,
+            "max_capacity": self.max_capacity,
+            "sensor_online": False,
+            "updated_at_ms": int(time.time() * 1000),
+            "is_synced": 0,
+        }
+        self.max_capacity = max(1, self._to_int(selected.get("max_capacity")) or self.max_capacity)
+
+        current = max(0, self._to_int(selected.get("current_inside")))
+        if selected.get("date_key") == today:
+            entries = max(0, self._to_int(selected.get("entries")))
+            exits = max(0, self._to_int(selected.get("exits")))
+        else:
+            # Keep occupancy over midnight, but reset daily counters durably.
+            entries, exits = 0, 0
+            self.persist_local_state(entries, exits, current, sensor_online=False)
+
+        print(f"Restored state: inside={current}, entries_today={entries}, exits_today={exits}")
+        return entries, exits, current, today
+
+    def persist_local_state(
+        self,
+        entries: int,
+        exits: int,
+        current_inside: int,
+        *,
+        sensor_online: bool,
+    ) -> int:
+        """Commit the current aggregate locally before any network operation."""
+        updated_at_ms = int(time.time() * 1000)
+        self.local_store.save_state(
+            self.camera_id,
+            date_key=local_date_key(),
+            entries=entries,
+            exits=exits,
+            current_inside=current_inside,
+            max_capacity=self.max_capacity,
+            sensor_online=sensor_online,
+            updated_at_ms=updated_at_ms,
+            is_synced=False,
+        )
+        return updated_at_ms
+
+    def _sync_to_firestore(self, state_payload: dict[str, Any]) -> None:
+        now = time.monotonic()
+        if now < self._next_sync_at:
+            return
+
+        try:
+            self.state_ref.set(state_payload, merge=True, timeout=8)
+            self.current_activity_ref.set(state_payload, merge=True, timeout=8)
+            self.local_store.mark_state_synced(
+                self.camera_id, int(state_payload["updatedAtMillis"])
+            )
+
+            pending = self.local_store.pending_snapshots(self.camera_id, limit=200)
+            if pending:
+                batch = self.db.batch()
+                document_ids: list[str] = []
+                for item in pending:
+                    payload = dict(item["payload"])
+                    payload["timestamp"] = datetime.fromtimestamp(
+                        item["created_at_ms"] / 1000, tz=timezone.utc
+                    )
+                    batch.set(
+                        self.activity_collection.document(item["document_id"]),
+                        payload,
+                    )
+                    document_ids.append(item["document_id"])
+
+                # Firestore batch writes are atomic. Delete local rows only after ACK.
+                batch.commit(timeout=10)
+                self.local_store.delete_synced_snapshots(document_ids)
+
+            remaining = self.local_store.pending_snapshot_count(self.camera_id)
+            if remaining:
+                print(f"Offline sync: {remaining} historical snapshot(s) still queued.")
+            self._sync_retry_seconds = 1.0
+            self._next_sync_at = 0.0
+        except Exception as exc:  # noqa: BLE001 - keep camera/inference alive.
+            self._next_sync_at = time.monotonic() + self._sync_retry_seconds
+            self._sync_retry_seconds = min(self._sync_retry_seconds * 2, 60.0)
+            print(
+                "Firestore sync unavailable; local data is safe and will retry "
+                f"in about {self._sync_retry_seconds:.0f}s: {exc}",
+                file=sys.stderr,
+            )
 
     def publish(
         self,
@@ -158,7 +320,20 @@ class FirestorePublisher:
         sensor_online: bool,
         force_snapshot: bool = False,
     ) -> None:
+        """Persist locally, queue historical sample, and attempt cloud sync."""
+        now_ms = int(time.time() * 1000)
         date_key = local_date_key()
+        self.local_store.save_state(
+            self.camera_id,
+            date_key=date_key,
+            entries=entries,
+            exits=exits,
+            current_inside=current_inside,
+            max_capacity=self.max_capacity,
+            sensor_online=sensor_online,
+            updated_at_ms=now_ms,
+            is_synced=False,
+        )
         state_payload = {
             "cameraId": self.camera_id,
             "dateKey": date_key,
@@ -169,20 +344,33 @@ class FirestorePublisher:
             "sensorOnline": sensor_online,
             "updatedBy": "yolo-python",
             "schemaVersion": 1,
+            "updatedAtMillis": now_ms,
             "timestamp": firestore.SERVER_TIMESTAMP,
         }
 
-        # Durable producer state makes counts survive a script restart.
-        self.state_ref.set(state_payload, merge=True)
-        # The existing Flutter RealtimeService reads the newest document in this collection.
-        self.current_activity_ref.set(state_payload, merge=True)
-
-        now = time.monotonic()
-        if force_snapshot or self.last_snapshot_at == 0 or now - self.last_snapshot_at >= self.snapshot_seconds:
-            snapshot_payload = dict(state_payload)
+        last_snapshot_ms = self.local_store.get_setting(
+            self.camera_id, "last_snapshot_at_ms", 0
+        )
+        if (
+            force_snapshot
+            or not last_snapshot_ms
+            or now_ms - int(last_snapshot_ms) >= self.snapshot_seconds * 1000
+        ):
+            snapshot_payload = {
+                key: value
+                for key, value in state_payload.items()
+                if key != "timestamp"
+            }
             snapshot_payload["isSnapshot"] = True
-            self.activity_collection.add(snapshot_payload)
-            self.last_snapshot_at = now
+            self.local_store.enqueue_snapshot(
+                self.camera_id, now_ms, snapshot_payload
+            )
+            self.local_store.set_setting(
+                self.camera_id, "last_snapshot_at_ms", now_ms
+            )
+
+        self._sync_to_firestore(state_payload)
+
 
 
 class CommandReader:
@@ -206,6 +394,8 @@ class CommandReader:
         self.command_ref = db.collection("visitor_commands").document(camera_id)
         self.last_reset_key = 0
         self.last_read_error: str | None = None
+        self._retry_delay = 1.0
+        self._next_retry_at = 0.0
 
     @staticmethod
     def _to_int(value: Any) -> int | None:
@@ -223,14 +413,20 @@ class CommandReader:
 
     def fetch(self) -> dict[str, Any]:
         """Return the current command document as a plain dict (empty when absent)."""
+        if time.monotonic() < self._next_retry_at:
+            return {}
         try:
-            snap = self.command_ref.get()
+            snap = self.command_ref.get(timeout=3)
         except Exception as exc:  # noqa: BLE001 - a transient read error must not stop counting.
             self.last_read_error = str(exc)
-            print(f"Could not read visitor commands; will retry: {exc}", file=sys.stderr)
+            self._next_retry_at = time.monotonic() + self._retry_delay
+            self._retry_delay = min(self._retry_delay * 2, 30.0)
+            print(f"Could not read visitor commands; will retry with backoff: {exc}", file=sys.stderr)
             return {}
 
         self.last_read_error = None
+        self._retry_delay = 1.0
+        self._next_retry_at = 0.0
         data = snap.to_dict() or {}
         return data if isinstance(data, dict) else {}
 
@@ -332,15 +528,31 @@ def main() -> None:
     if not args.camera_id.strip():
         raise SystemExit("--camera-id must not be empty.")
 
+    script_dir = Path(__file__).resolve().parent
+    camera_id = args.camera_id.strip()
+    local_db_path = (
+        Path(args.local_db).expanduser()
+        if args.local_db
+        else script_dir / "data" / f"smart_customer_{camera_id}.sqlite3"
+    )
+    local_store = OfflineStore(local_db_path)
     db = create_firestore_client(args)
-    publisher = FirestorePublisher(db, args.camera_id.strip(), args.max_capacity, args.snapshot_seconds)
+    publisher = FirestorePublisher(
+        db, camera_id, args.max_capacity, args.snapshot_seconds, local_store
+    )
     entries, exits, current_inside, active_date = publisher.load_state()
 
-    # Commands from Flutter are read from visitor_commands/{cameraId}.
-    command_reader = CommandReader(db, args.camera_id.strip())
-    max_capacity = args.max_capacity
+    # Reuse the last known remote controls when Firestore is unreachable at startup.
+    command_reader = CommandReader(db, camera_id)
+    max_capacity = publisher.max_capacity
     alert_threshold = args.alert_threshold
     existing_command = command_reader.fetch()
+    if command_reader.last_read_error is None:
+        local_store.set_setting(camera_id, "last_commands", existing_command)
+    else:
+        cached_command = local_store.get_setting(camera_id, "last_commands", {})
+        existing_command = cached_command if isinstance(cached_command, dict) else {}
+
     seeded_reset = CommandReader._to_int(existing_command.get("resetOccupancyAt")) or 0
     command_reader.last_reset_key = seeded_reset
     initial_alert_preference = existing_command.get("alertsEnabled")
@@ -354,14 +566,9 @@ def main() -> None:
         alerts_enabled=alerts_enabled,
     )
     initial_camera_command = CommandReader.camera_enabled(existing_command)
-    camera_enabled = (
-        initial_camera_command
-        if initial_camera_command is not None
-        else command_reader.last_read_error is None
-    )
+    # Start the local camera by default when there is no cached remote OFF command.
+    camera_enabled = initial_camera_command if initial_camera_command is not None else True
     publisher.max_capacity = max_capacity
-
-    script_dir = Path(__file__).resolve().parent
     model_path = Path(args.model).expanduser() if args.model else script_dir / "yolo26n.pt"
     model_source = str(model_path) if model_path.exists() else (args.model or "yolo26n.pt")
     print(f"Loading YOLO detection model: {model_source}")
@@ -375,7 +582,7 @@ def main() -> None:
     last_command_poll = 0.0
     previous_centers: dict[int, int] = {}
 
-    alert_pending = False
+    alert_pending = alerts_enabled and current_inside >= alert_threshold
     last_alert_attempt = 0.0
     last_publish = 0.0
     count_changed = False
@@ -407,6 +614,8 @@ def main() -> None:
             if now - last_command_poll >= 1.0:
                 command_data = command_reader.fetch()
                 last_command_poll = now
+                if command_reader.last_read_error is None:
+                    local_store.set_setting(camera_id, "last_commands", command_data)
 
                 new_capacity, new_threshold, reset_requested, new_alerts_enabled = command_reader.apply(
                     command_data,
@@ -580,6 +789,9 @@ def main() -> None:
                         current_inside += 1
                         count_changed = True
                         print(f"ENTRY +1 | entries={entries}, exits={exits}, inside={current_inside}")
+                        publisher.persist_local_state(
+                            entries, exits, current_inside, sensor_online=True
+                        )
                         if previous_inside < alert_threshold <= current_inside:
                             alert_pending = True
                     elif old_y is not None and old_y > line_y >= count_y:
@@ -587,6 +799,9 @@ def main() -> None:
                         current_inside = max(0, current_inside - 1)
                         count_changed = True
                         print(f"EXIT -1 | entries={entries}, exits={exits}, inside={current_inside}")
+                        publisher.persist_local_state(
+                            entries, exits, current_inside, sensor_online=True
+                        )
                         if current_inside < alert_threshold:
                             alert_pending = False
 
@@ -672,6 +887,8 @@ def main() -> None:
             )
         except Exception as exc:  # noqa: BLE001
             print(f"Could not publish final offline state: {exc}", file=sys.stderr)
+        finally:
+            local_store.close()
 
     print("Counting stopped.")
     print(f"Total entries today: {entries}")
