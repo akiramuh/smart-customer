@@ -34,26 +34,32 @@ void main() {
     });
   });
 
-  group('CustomerStats', () {
-    test('densityStatus sesuai jumlah pengunjung', () {
-      CustomerStats s(int n) =>
-          CustomerStats(currentVisitors: n, totalEntry: 0, totalExit: 0);
+  group('CustomerStats density status', () {
+    CustomerStats stats(int visitors, {int capacity = 40}) => CustomerStats(
+          currentVisitors: visitors,
+          totalEntry: 0,
+          totalExit: 0,
+          maxCapacity: capacity,
+        );
 
-      expect(s(0).densityStatus, 'SEPI');
-      expect(s(1).densityStatus, 'SEPI');
-      expect(s(2).densityStatus, 'NORMAL');
-      expect(s(3).densityStatus, 'NORMAL');
-      expect(s(4).densityStatus, 'RAMAI');
-      expect(s(5).densityStatus, 'RAMAI');
+    test('uses the same capacity thresholds as history and analytics', () {
+      expect(stats(0).densityStatus, 'SEPI');
+      expect(stats(3).densityStatus, 'SEPI');
+      expect(stats(4).densityStatus, 'NORMAL');
+      expect(stats(19).densityStatus, 'NORMAL');
+      expect(stats(20).densityStatus, 'RAMAI');
+      expect(stats(31).densityStatus, 'RAMAI');
+      expect(stats(32).densityStatus, 'SANGAT RAMAI');
+    });
+
+    test('supports different store capacities', () {
+      expect(stats(10, capacity: 100).densityStatus, 'NORMAL');
+      expect(stats(50, capacity: 100).densityStatus, 'RAMAI');
+      expect(stats(80, capacity: 100).densityStatus, 'SANGAT RAMAI');
     });
 
     test('capacityPercentage dibatasi 0..1', () {
-      const over = CustomerStats(
-        currentVisitors: 80,
-        totalEntry: 0,
-        totalExit: 0,
-        maxCapacity: 40,
-      );
+      final over = stats(80);
       expect(over.capacityPercentage, 1.0);
     });
   });
