@@ -15,11 +15,9 @@ import argparse
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from datetime import timezone
-
 import cv2
 
 try:
@@ -303,11 +301,12 @@ class FirestorePublisher:
             self._sync_retry_seconds = 1.0
             self._next_sync_at = 0.0
         except Exception as exc:  # noqa: BLE001 - keep camera/inference alive.
-            self._next_sync_at = time.monotonic() + self._sync_retry_seconds
-            self._sync_retry_seconds = min(self._sync_retry_seconds * 2, 60.0)
+            retry_in = self._sync_retry_seconds
+            self._next_sync_at = time.monotonic() + retry_in
+            self._sync_retry_seconds = min(retry_in * 2, 60.0)
             print(
                 "Firestore sync unavailable; local data is safe and will retry "
-                f"in about {self._sync_retry_seconds:.0f}s: {exc}",
+                f"in about {retry_in:.0f}s: {exc}",
                 file=sys.stderr,
             )
 
@@ -459,8 +458,8 @@ class CommandReader:
             alerts_enabled = requested_alerts
             print("Crowd notifications " + ("enabled." if alerts_enabled else "disabled."))
 
-        reset_key = self._to_int(data.get("resetOccupancyAt")) or 0
-        reset_requested = reset_key != self.last_reset_key
+        reset_key = self._to_int(data.get("resetOccupancyAt"))
+        reset_requested = reset_key is not None and reset_key > self.last_reset_key
         if reset_requested:
             self.last_reset_key = reset_key
             print("Command applied: reset occupancy to 0")
