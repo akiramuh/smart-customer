@@ -55,6 +55,28 @@ Lihat seluruh opsi melalui:
 python .\computer_vision\count_customers.py --help
 ```
 
+## Ketika internet terputus (offline-first)
+
+Program menyimpan state penghitung dan antrean snapshot historis ke SQLite lokal sebelum mencoba sinkronisasi ke Firestore.
+
+- Lokasi database default: `computer_vision/data/smart_customer_<camera-id>.sqlite3`.
+- Lokasi dapat diubah dengan argumen `--local-db`.
+- State lokal diperbarui setiap kali garis hitung dilewati; snapshot yang belum tersinkron akan tetap berada di antrean setelah proses dimulai ulang.
+- Ketika internet pulih, state terkini dikirim kembali dan maksimal 200 snapshot historis disinkronkan per batch. Timestamp dan ID dokumen stabil dipertahankan selama retry.
+- Perintah kamera/kapasitas/alert terakhir yang berhasil dibaca disimpan lokal. Perintah baru dari aplikasi hanya diterima setelah jaringan pulih.
+- Jika belum ada database lokal dan program pertama kali dijalankan tanpa internet, ia tidak dapat mengambil state lama dari Firestore dan memulai penghitung dari nol.
+- Siapkan dependency, service-account JSON, dan file bobot `yolo26n.pt` sebelum beroperasi offline. Model yang belum pernah diunduh membutuhkan internet pada pemakaian pertama.
+- Dashboard Flutter dan pemeriksaan role tetap membutuhkan internet; mode offline yang ditambahkan ini berfokus pada penghitungan lokal dan sinkronisasi data.
+- FCM hanya dapat mengirim notifikasi ketika jaringan tersedia.
+
+Uji penyimpanan lokal dari root repository:
+
+```powershell
+python -m unittest discover -s computer_vision/tests -v
+```
+
+File database, WAL, dan SHM tidak boleh di-commit. Jangan meletakkan database di folder yang disinkronkan ke repository publik.
+
 ## Catatan
 
 - Default kamera adalah device index `0`.
