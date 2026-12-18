@@ -53,6 +53,29 @@ class OfflineStoreTests(unittest.TestCase):
         self.assertEqual(self.store.pending_snapshot_count("camera-a"), 1)
         self.assertEqual(self.store.pending_snapshot_count("camera-b"), 1)
 
+    def test_state_and_queue_survive_reopening_database(self):
+        database_path = self.store.path
+        self.store.save_state(
+            "minimarket-main",
+            date_key="2026-12-18",
+            entries=3,
+            exits=1,
+            current_inside=2,
+            max_capacity=40,
+            sensor_online=True,
+            updated_at_ms=5678,
+        )
+        pending_id = self.store.enqueue_snapshot(
+            "minimarket-main", 5679, {"jumlahDiDalam": 2, "isSnapshot": True}
+        )
+        self.store.close()
+
+        self.store = OfflineStore(database_path)
+        state = self.store.load_state("minimarket-main")
+        pending = self.store.pending_snapshots("minimarket-main")
+        self.assertEqual(state["current_inside"], 2)
+        self.assertEqual(pending[0]["document_id"], pending_id)
+
     def test_command_cache_survives_restart(self):
         self.store.set_setting(
             "minimarket-main", "last_commands", {"cameraEnabled": False, "maxCapacity": 55}
