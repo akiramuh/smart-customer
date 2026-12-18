@@ -42,6 +42,12 @@ venv/
 # YOLO model weights are downloaded by Ultralytics when needed.
 computer_vision/*.pt
 
+# Local offline-first state and outbox (aggregate counts only; never commit runtime data).
+computer_vision/data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
 # Node.js dependencies and generated output
 node_modules/
 functions/lib/
