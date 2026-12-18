@@ -26,6 +26,18 @@ class CustomerStats {
     this.fromCache = false,
   });
 
+  /// Shared crowd-density thresholds used by dashboard and history/analytics.
+  static String densityStatusFor(int visitors, int capacity) {
+    final safeCapacity = capacity > 0 ? capacity : 40;
+    final safeVisitors = visitors > 0 ? visitors : 0;
+    final ratio = safeVisitors / safeCapacity;
+
+    if (ratio < 0.10) return 'SEPI';
+    if (ratio < 0.50) return 'NORMAL';
+    if (ratio < 0.80) return 'RAMAI';
+    return 'SANGAT RAMAI';
+  }
+
   /// Data dianggap basi jika tidak ada timestamp atau sudah terlalu lama.
   bool isStale(DateTime now) {
     final updated = lastUpdated;
@@ -36,11 +48,8 @@ class CustomerStats {
   /// Sensor benar-benar aktif: dilaporkan online DAN datanya masih baru.
   bool isSensorActive(DateTime now) => sensorOnline && !isStale(now);
 
-  String get densityStatus {
-  if (currentVisitors <= 1) return 'SEPI';
-  if (currentVisitors <= 3) return 'NORMAL';
-  return 'RAMAI';
-  }
+  String get densityStatus =>
+      densityStatusFor(currentVisitors, maxCapacity);
 
   Color get densityColor {
     switch (densityStatus) {
