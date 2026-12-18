@@ -13,44 +13,67 @@ class AnalyticsPage extends StatefulWidget {
 }
 
 class _AnalyticsPageState extends State<AnalyticsPage> {
-  late final Stream<List<CustomerEvent>> _historyStream =
-      ApiService().watchHistory();
-  DateTimeRange? _range;
+  final ApiService _api = ApiService();
 
-  Future<void> _pickRange() async {
-    final now = DateTime.now();
-    final initial = _range ??
-        DateTimeRange(
-          start: DateTime(now.year, now.month, now.day)
-              .subtract(const Duration(days: 6)),
-          end: DateTime(now.year, now.month, now.day),
-        );
-    final selected = await showDateRangePicker(
-      context: context,
-      firstDate: DateTime(now.year - 5),
-      lastDate: DateTime(now.year, now.month, now.day),
-      initialDateRange: initial,
-      helpText: 'Pilih periode analitik',
-      saveText: 'Terapkan',
-    );
-    if (selected != null && mounted) setState(() => _range = selected);
+  late DateTimeRange _range;
+  late Stream<List<CustomerEvent>> _historyStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _range = _defaultRange();
+    _historyStream = _streamForRange(_range);
   }
 
-  List<CustomerEvent> _filter(List<CustomerEvent> records) {
-    final range = _range;
-    if (range == null) return records;
-    final start = DateTime(range.start.year, range.start.month, range.start.day);
-    final endExclusive = DateTime(
+  DateTimeRange _defaultRange() {
+    final today = DateTime.now();
+    final end = DateTime(today.year, today.month, today.day);
+    return DateTimeRange(
+      start: end.subtract(const Duration(days: 6)),
+      end: end,
+    );
+  }
+
+  Stream<List<CustomerEvent>> _streamForRange(DateTimeRange range) {
+    final startAt = DateTime(
+      range.start.year,
+      range.start.month,
+      range.start.day,
+    );
+    final endBefore = DateTime(
       range.end.year,
       range.end.month,
       range.end.day,
     ).add(const Duration(days: 1));
-    return records.where((record) {
-      final timestamp = record.timestamp?.toLocal();
-      return timestamp != null &&
-          !timestamp.isBefore(start) &&
-          timestamp.isBefore(endExclusive);
-    }).toList(growable: false);
+
+    return _api.watchHistory(startAt: startAt, endBefore: endBefore);
+  }
+
+  Future<void> _pickRange() async {
+    final now = DateTime.now();
+    final selected = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year - 5),
+      lastDate: DateTime(now.year, now.month, now.day),
+      initialDateRange: _range,
+      helpText: 'Pilih periode analitik',
+      saveText: 'Terapkan',
+    );
+
+    if (selected != null && mounted) {
+      setState(() {
+        _range = selected;
+        _historyStream = _streamForRange(selected);
+      });
+    }
+  }
+
+  void _resetRange() {
+    final range = _defaultRange();
+    setState(() {
+      _range = range;
+      _historyStream = _streamForRange(range);
+    });
   }
 
   AnalyticsSummary _summarize(List<CustomerEvent> records) {
@@ -68,6 +91,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     final highest = values.reduce((a, b) => a > b ? a : b);
     final lowest = values.reduce((a, b) => a < b ? a : b);
     final byHour = <int, List<int>>{};
+
     for (final record in records) {
       final hour = record.timestamp?.toLocal().hour;
       if (hour != null) {
@@ -88,28 +112,24 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
 
     String two(int value) => value.toString().padLeft(2, '0');
     final nextHour = (busiestHour + 1) % 24;
+
     return AnalyticsSummary(
-      averageVisitors: average.toStringAsFixed(1) + ' orang',
+      averageVisitors: '${average.toStringAsFixed(1)} orang',
       busiestHour: byHour.isEmpty
           ? 'Belum ada data'
-          : two(busiestHour) + ':00 - ' + two(nextHour) + ':00',
+          : '${two(busiestHour)}:00 - ${two(nextHour)}:00',
       highestDensity: '$highest orang',
       lowestDensity: '$lowest orang',
     );
   }
 
-  String _rangeLabel() {
-    final range = _range;
-    if (range == null) return 'Semua periode';
-    return _date(range.start) + ' – ' + _date(range.end);
-  }
+  String _rangeLabel() =>
+      '${_date(_range.start)} – ${_date(_range.end)}';
 
   String _date(DateTime value) =>
-      value.day.toString().padLeft(2, '0') +
-      '/' +
-      value.month.toString().padLeft(2, '0') +
-      '/' +
-      value.year.toString();
+      '${value.day.toString().padLeft(2, '0')}/'
+      '${value.month.toString().padLeft(2, '0')}/'
+      '${value.year}';
 
   void _export(List<CustomerEvent> records) {
     final rows = <List<Object?>>[
@@ -123,7 +143,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     ];
     downloadCsv('smart-customer-analitik.csv', rows);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Ekspor ' + records.length.toString() + ' baris dimulai.')),
+      SnackBar(
+        content: Text('Ekspor ${records.length} baris dimulai.'),
+      ),
     );
   }
 
@@ -153,7 +175,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
             );
           }
 
-          final records = _filter(snapshot.data ?? const <CustomerEvent>[]);
+          final records = snapshot.data ?? const <CustomerEvent>[];
           final summary = _summarize(records);
 
           return ListView(
@@ -165,7 +187,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Ringkasan berdasarkan snapshot historis yang tersimpan di Firestore.',
+                'Ringkasan dihitung dari snapshot Firestore dalam rentang tanggal yang dipilih.',
                 style: TextStyle(color: Colors.grey),
               ),
               const SizedBox(height: 18),
@@ -179,12 +201,11 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                     icon: const Icon(Icons.date_range_rounded),
                     label: Text(_rangeLabel()),
                   ),
-                  if (_range != null)
-                    TextButton.icon(
-                      onPressed: () => setState(() => _range = null),
-                      icon: const Icon(Icons.close_rounded),
-                      label: const Text('Hapus filter'),
-                    ),
+                  TextButton.icon(
+                    onPressed: _resetRange,
+                    icon: const Icon(Icons.restart_alt_rounded),
+                    label: const Text('7 hari terakhir'),
+                  ),
                   FilledButton.icon(
                     onPressed: records.isEmpty ? null : () => _export(records),
                     icon: const Icon(Icons.download_rounded),
@@ -194,7 +215,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
               ),
               const SizedBox(height: 14),
               Text(
-                records.length.toString() + ' titik data pada ' + _rangeLabel(),
+                '${records.length} titik data pada ${_rangeLabel()}',
                 style: const TextStyle(
                   color: Color(0xFF667085),
                   fontSize: 12,
@@ -243,7 +264,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Analitik dihitung dari snapshot yang tersedia (maksimal 500 data terbaru dari layanan riwayat).',
+                            'Query menggunakan batas waktu Firestore untuk mengambil seluruh snapshot pada periode yang dipilih.',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ),
