@@ -13,7 +13,7 @@ Smart Customer adalah prototipe sistem pemantauan pengunjung minimarket. Aplikas
 - Computer Vision berbasis Ultralytics YOLO, OpenCV, dan ByteTrack.
 - Penghitungan masuk, keluar, dan estimasi pengunjung di dalam toko.
 - Pengiriman statistik agregat ke Firestore; video dan frame mentah tidak dikirim ke Firestore.
-- Riwayat dan Analitik dengan filter rentang tanggal/status kepadatan serta ekspor CSV.
+- Riwayat dengan pagination, serta Analitik dengan filter rentang tanggal dan ekspor CSV. Analitik mengambil seluruh snapshot pada rentang yang dipilih melalui query Firestore.
 - Log aktivitas append-only untuk perubahan pengaturan, reset occupancy, dan perintah kamera.
 - Monitoring browser untuk status aktual kamera/Computer Vision, status perintah kamera, serta heartbeat terakhir.
 - Pengaturan peringatan keramaian dari browser yang diteruskan ke proses Python untuk mengaktifkan/menonaktifkan FCM.
@@ -38,14 +38,10 @@ Firebase Authentication + Firestore Rules
 Pengelolaan akun dilakukan manual melalui Firebase Console pada paket Spark.
 ```
 
-Rancangan lengkap arsitektur **online** dan **offline** (termasuk outbox,
-backoff, cache, state machine konektivitas, dan skenario uji) ada di
-[ARSITEKTUR_UTS.md](./ARSITEKTUR_UTS.md).
-
-Jawaban analisa soal UTS (diagram alur + komponen & protokol per koneksi, data
-lokal gateway, perilaku saat internet terputus/sambung lagi, serta kelebihan &
-kekurangan dari sisi latensi, keandalan, dan ketergantungan internet) ada di
-[ANALISA_ARSITEKTUR_UTS.md](./ANALISA_ARSITEKTUR_UTS.md).
+Dokumentasi kontrak data Firestore, alur data, dan rancangan endpoint ada di
+[docs/RANCANGAN_ENDPOINT_JSON_ALUR_DATA.md](./docs/RANCANGAN_ENDPOINT_JSON_ALUR_DATA.md).
+Spesifikasi endpoint konseptual tersedia di
+[docs/openapi.yaml](./docs/openapi.yaml).
 
 ## Teknologi
 
@@ -286,4 +282,4 @@ Build web lokal menghasilkan file di `build/web`; perintah ini belum memublikasi
 
 Fitur ekspor CSV, log aktivitas, monitoring kamera, dan kontrol peringatan tersedia di source code. Pada paket Spark, manajemen akun dilakukan melalui Firebase Console dan Cloud Functions tidak di-deploy. **Fitur belum dapat dianggap aktif di Firebase sebelum Firestore Rules di-deploy, dependency Flutter dipasang, serta skrip Python lokal diperbarui.** Build dan tes untuk revisi ini juga belum dijalankan pada mesin pengembang.
 
-Pekerjaan berikutnya sebelum produksi: jalankan `flutter analyze`, `flutter test`, `flutter build web`, serta `python -m py_compile computer_vision/count_customers.py`; lanjutkan uji role/security, koneksi terputus/pemulihan, akurasi hitungan, dan kalibrasi kamera.
+Status CI terbaru dapat diperiksa pada tab [GitHub Actions](https://github.com/akiramuh/smart-customer/actions). CI mencakup analisis dan widget test Flutter, tetapi tidak menggantikan build web lokal, deploy Firestore Rules, uji akses role, uji koneksi terputus/pemulihan, maupun validasi akurasi dan kalibrasi kamera.
