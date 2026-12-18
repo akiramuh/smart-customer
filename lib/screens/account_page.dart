@@ -23,14 +23,21 @@ class _AccountPageState extends State<AccountPage> {
     _loadNotificationStatus();
   }
 
-  void _loadNotificationStatus() {
+  Future<void> _loadNotificationStatus() async {
     try {
-      _notificationsEnabled = NotificationService.notificationsEnabled;
+      final enabled = await NotificationService.getNotificationsEnabled();
+      if (!mounted) return;
+      setState(() {
+        _notificationsEnabled = enabled;
+        _loadingNotificationStatus = false;
+      });
     } catch (_) {
-      // Firebase Messaging belum tersedia pada test atau platform lain.
-      _notificationsEnabled = false;
-    } finally {
-      _loadingNotificationStatus = false;
+      // Firebase Messaging belum siap atau platform tidak mendukung push.
+      if (!mounted) return;
+      setState(() {
+        _notificationsEnabled = false;
+        _loadingNotificationStatus = false;
+      });
     }
   }
 
@@ -414,7 +421,7 @@ class _AccountPageState extends State<AccountPage> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
-                'Kontrol notifikasi saat ini hanya tersedia pada Android.',
+                'Notifikasi push tersedia pada aplikasi Android dan iOS.',
                 style: TextStyle(
                   color: colors.onSurfaceVariant,
                   fontSize: 12,
