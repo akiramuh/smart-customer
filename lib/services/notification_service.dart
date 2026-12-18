@@ -31,15 +31,23 @@ class NotificationService {
   static bool _initialized = false;
   static bool _foregroundListenerRegistered = false;
 
-  /// Saat ini push notification hanya dikonfigurasi untuk Android.
+  /// Push notification tersedia pada Android dan iOS. Web membutuhkan
+  /// konfigurasi service worker dan VAPID key tersendiri.
   static bool get isSupported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
-  /// Preferensi auto-init FCM disimpan oleh SDK dan bertahan setelah aplikasi
-  /// ditutup atau perangkat dinyalakan ulang.
-  static bool get notificationsEnabled {
+  /// Status switch mencerminkan preferensi FCM sekaligus izin OS.
+  static Future<bool> getNotificationsEnabled() async {
     if (!isSupported) return false;
-    return FirebaseMessaging.instance.isAutoInitEnabled;
+
+    final messaging = FirebaseMessaging.instance;
+    if (!messaging.isAutoInitEnabled) return false;
+
+    final settings = await messaging.getNotificationSettings();
+    return settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional;
   }
 
   static Future<void> initialize() async {
@@ -47,18 +55,35 @@ class NotificationService {
 
     const initializationSettings = InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      iOS: DarwinInitializationSettings(
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
+      ),
     );
 
     await localNotifications.initialize(
       settings: initializationSettings,
     );
 
-    await localNotifications
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.createNotificationChannel(notificationChannel);
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await localNotifications
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>()
+          ?.createNotificationChannel(notificationChannel);
+    }
 
     final messaging = FirebaseMessaging.instance;
+
+    // iOS normally suppresses foreground banners unless these presentation
+    // options are explicitly enabled. Android uses a local notification below.
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      await messaging.setForegroundNotificationPresentationOptions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+    }
 
     // Jangan meminta izin lagi bila pengguna sebelumnya sudah mematikan
     // notifikasi dari dalam aplikasi.
@@ -74,6 +99,7 @@ class NotificationService {
           settings.authorizationStatus == AuthorizationStatus.provisional;
 
       if (authorized) {
+        await messaging.setAutoInitEnabled(true);
         await messaging.subscribeToTopic(smartCustomerAlertTopic);
       } else {
         // Simpan status nonaktif agar aplikasi tidak terus meminta izin
@@ -86,6 +112,8 @@ class NotificationService {
       FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
         final notification = message.notification;
         if (notification == null) return;
+
+        if (defaultTargetPlatform != TargetPlatform.android) return;
 
         await localNotifications.show(
           id: notification.hashCode,
@@ -113,7 +141,9 @@ class NotificationService {
   /// Mengaktifkan atau menonaktifkan notifikasi pada perangkat ini.
   static Future<void> setNotificationsEnabled(bool enabled) async {
     if (!isSupported) {
-      throw UnsupportedError('Notifikasi hanya tersedia pada aplikasi Android.');
+      throw UnsupportedError(
+        'Notifikasi push hanya tersedia pada aplikasi Android dan iOS.',
+      );
     }
 
     final messaging = FirebaseMessaging.instance;
