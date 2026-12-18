@@ -18,8 +18,12 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  // FCM and local notifications are initialized only on Android.
-  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+  // FCM is enabled on native mobile platforms. Web push has a separate
+  // service-worker/VAPID setup and is intentionally not enabled here.
+  final supportsMobilePush = !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+  if (supportsMobilePush) {
     FirebaseMessaging.onBackgroundMessage(
       firebaseMessagingBackgroundHandler,
     );
@@ -27,7 +31,7 @@ Future<void> main() async {
     try {
       await NotificationService.initialize();
     } catch (error, stackTrace) {
-      debugPrint('Inisialisasi notifikasi Android gagal: $error');
+      debugPrint('Inisialisasi notifikasi mobile gagal: $error');
       debugPrintStack(stackTrace: stackTrace);
       // Smart Customer tetap dapat dibuka meskipun notifikasi gagal dimulai.
     }
