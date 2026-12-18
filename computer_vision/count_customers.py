@@ -12,14 +12,15 @@ The credentials JSON must remain outside the repository and must never be commit
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-from threading import Lock
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Lock
 from typing import Any
+
 import cv2
 
 try:
@@ -388,20 +389,6 @@ class FirestorePublisher:
             updated_at_ms=now_ms,
             is_synced=False,
         )
-        state_payload = {
-            "cameraId": self.camera_id,
-            "dateKey": date_key,
-            "jumlahDiDalam": max(0, current_inside),
-            "totalMasuk": max(0, entries),
-            "totalKeluar": max(0, exits),
-            "maxCapacity": self.max_capacity,
-            "sensorOnline": sensor_online,
-            "updatedBy": "yolo-python",
-            "schemaVersion": 1,
-            "updatedAtMillis": now_ms,
-            "timestamp": firestore.SERVER_TIMESTAMP,
-        }
-
         last_snapshot_ms = self.local_store.get_setting(
             self.camera_id, "last_snapshot_at_ms", 0
         )
