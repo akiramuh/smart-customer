@@ -12,6 +12,8 @@ The credentials JSON must remain outside the repository and must never be commit
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 import os
 import sys
 import time
@@ -146,6 +148,11 @@ class FirestorePublisher:
         self.current_activity_ref = self.activity_collection.document(f"current_{camera_id}")
         self._sync_retry_seconds = 1.0
         self._next_sync_at = 0.0
+        self._sync_lock = Lock()
+        self._sync_future = None
+        self._sync_executor = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="smart-customer-firestore-sync"
+        )
 
     @staticmethod
     def _to_int(value: Any) -> int:
@@ -169,7 +176,7 @@ class FirestorePublisher:
         remote_data: dict[str, Any] | None = None
 
         try:
-            remote_snapshot = self.state_ref.get(timeout=5)
+            remote_snapshot = self.state_ref.get(timeout=2)
             if remote_snapshot.exists:
                 remote_data = remote_snapshot.to_dict() or {}
         except Exception as exc:  # noqa: BLE001 - offline startup is supported.
@@ -264,19 +271,58 @@ class FirestorePublisher:
         )
         return updated_at_ms
 
-    def _sync_to_firestore(self, state_payload: dict[str, Any]) -> None:
-        now = time.monotonic()
-        if now < self._next_sync_at:
-            return
-
-        try:
-            self.state_ref.set(state_payload, merge=True, timeout=8)
-            self.current_activity_ref.set(state_payload, merge=True, timeout=8)
-            self.local_store.mark_state_synced(
-                self.camera_id, int(state_payload["updatedAtMillis"])
+    def _schedule_sync(self) -> None:
+        """Schedule network work without blocking the camera/inference loop."""
+        with self._sync_lock:
+            if time.monotonic() < self._next_sync_at:
+                return
+            if self._sync_future is not None and not self._sync_future.done():
+                return
+            self._sync_future = self._sync_executor.submit(
+                self._sync_pending_to_firestore
             )
 
-            pending = self.local_store.pending_snapshots(self.camera_id, limit=200)
+    def _sync_pending_to_firestore(self) -> None:
+        """Sync a separate SQLite connection so network waits never block counting."""
+        store = OfflineStore(self.local_store.path)
+        try:
+            # If counts changed while a write was in flight, pick up the newest
+            # local version before exiting. The conditional ACK never clears a
+            # newer dirty state.
+            for _ in range(3):
+                local_state = store.load_state(self.camera_id)
+                if not local_state:
+                    break
+                if bool(local_state.get("is_synced")):
+                    break
+
+                updated_at_ms = int(local_state["updated_at_ms"])
+                state_payload = {
+                    "cameraId": self.camera_id,
+                    "dateKey": local_state["date_key"],
+                    "jumlahDiDalam": max(0, int(local_state["current_inside"])),
+                    "totalMasuk": max(0, int(local_state["entries"])),
+                    "totalKeluar": max(0, int(local_state["exits"])),
+                    "maxCapacity": max(1, int(local_state["max_capacity"])),
+                    "sensorOnline": bool(local_state["sensor_online"]),
+                    "updatedBy": "yolo-python",
+                    "schemaVersion": 1,
+                    "updatedAtMillis": updated_at_ms,
+                    "timestamp": firestore.SERVER_TIMESTAMP,
+                }
+                self.state_ref.set(state_payload, merge=True, timeout=3)
+                self.current_activity_ref.set(state_payload, merge=True, timeout=3)
+                store.mark_state_synced(self.camera_id, updated_at_ms)
+
+                latest_state = store.load_state(self.camera_id)
+                if (
+                    not latest_state
+                    or int(latest_state["updated_at_ms"]) == updated_at_ms
+                    or bool(latest_state.get("is_synced"))
+                ):
+                    break
+
+            pending = store.pending_snapshots(self.camera_id, limit=200)
             if pending:
                 batch = self.db.batch()
                 document_ids: list[str] = []
@@ -291,24 +337,33 @@ class FirestorePublisher:
                     )
                     document_ids.append(item["document_id"])
 
-                # Firestore batch writes are atomic. Delete local rows only after ACK.
-                batch.commit(timeout=10)
-                self.local_store.delete_synced_snapshots(document_ids)
+                # Batch writes are atomic. Queue rows are removed only after ACK.
+                batch.commit(timeout=5)
+                store.delete_synced_snapshots(document_ids)
 
-            remaining = self.local_store.pending_snapshot_count(self.camera_id)
+            remaining = store.pending_snapshot_count(self.camera_id)
             if remaining:
                 print(f"Offline sync: {remaining} historical snapshot(s) still queued.")
             self._sync_retry_seconds = 1.0
             self._next_sync_at = 0.0
-        except Exception as exc:  # noqa: BLE001 - keep camera/inference alive.
+        except Exception as exc:  # noqa: BLE001 - camera counting must continue.
             retry_in = self._sync_retry_seconds
             self._next_sync_at = time.monotonic() + retry_in
             self._sync_retry_seconds = min(retry_in * 2, 60.0)
+            pending_count = store.pending_snapshot_count(self.camera_id)
             print(
-                "Firestore sync unavailable; local data is safe and will retry "
-                f"in about {retry_in:.0f}s: {exc}",
+                "Firestore sync unavailable; camera keeps counting and local data "
+                f"is safe ({pending_count} historical snapshot(s) queued). "
+                f"Retrying in about {retry_in:.0f}s: {exc}",
                 file=sys.stderr,
             )
+        finally:
+            store.close()
+
+    def close(self) -> None:
+        """Wait for the final sync attempt and release its worker."""
+        self._sync_executor.shutdown(wait=True, cancel_futures=False)
+
 
     def publish(
         self,
@@ -368,7 +423,7 @@ class FirestorePublisher:
                 self.camera_id, "last_snapshot_at_ms", now_ms
             )
 
-        self._sync_to_firestore(state_payload)
+        self._schedule_sync()
 
 
 
@@ -415,7 +470,7 @@ class CommandReader:
         if time.monotonic() < self._next_retry_at:
             return {}
         try:
-            snap = self.command_ref.get(timeout=3)
+            snap = self.command_ref.get(timeout=2)
         except Exception as exc:  # noqa: BLE001 - a transient read error must not stop counting.
             self.last_read_error = str(exc)
             self._next_retry_at = time.monotonic() + self._retry_delay
@@ -887,6 +942,7 @@ def main() -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"Could not publish final offline state: {exc}", file=sys.stderr)
         finally:
+            publisher.close()
             local_store.close()
 
     print("Counting stopped.")
