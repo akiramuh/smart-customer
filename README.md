@@ -148,6 +148,61 @@ Pastikan project yang dipilih adalah `smart-customer-ecc66`. Perintah ini tidak 
 
 Firestore Rules membatasi dokumen `users` agar pengguna hanya dapat membaca dokumen role miliknya sendiri dan tidak dapat mengubah role melalui aplikasi. Pembuatan maupun perubahan role dilakukan dari Firebase Console.
 
+### 5. Mengaktifkan push notification pada iOS
+
+Dukungan iOS pada source Flutter sudah disiapkan: aplikasi meminta izin notifikasi melalui Firebase Messaging, berlangganan topic `smart_customer_alerts`, menampilkan notifikasi ketika aplikasi berada di foreground, dan mendaftarkan background message handler. Agar push benar-benar dapat diterima iPhone, konfigurasi Firebase iOS dan Apple Push Notification service (APNs) berikut tetap wajib dilakukan.
+
+**A. Daftarkan aplikasi iOS pada Firebase**
+
+1. Gunakan Mac dengan Xcode dan Apple Developer account yang aktif.
+2. Buka target **Runner** di Xcode, tab **Signing & Capabilities**. Ganti Bundle Identifier default repository (`com.example.smartCustomerFlutter`) dengan ID unik milik aplikasi Anda. Gunakan nilai yang sama di seluruh konfigurasi Debug, Profile, Release dan Firebase.
+3. Di Firebase Console proyek `smart-customer-ecc66`, tambahkan aplikasi **iOS** dengan Bundle ID tersebut.
+4. Dari root repository, pasang FlutterFire CLI dan jalankan konfigurasi:
+
+```bash
+dart pub global activate flutterfire_cli
+flutterfire configure --project=smart-customer-ecc66 --platforms=android,ios,web
+```
+
+5. Pastikan `lib/firebase_options.dart` kini memiliki konfigurasi `TargetPlatform.iOS` (bukan pesan “have not been configured”), dan file `GoogleService-Info.plist` tersedia di `ios/Runner/` serta masuk ke target **Runner** di Xcode. Jangan memakai plist dari aplikasi atau proyek Firebase lain.
+
+**B. Hubungkan APNs ke Firebase Cloud Messaging**
+
+1. Pada Apple Developer account, buka **Certificates, Identifiers & Profiles → Keys**, buat key baru dan aktifkan **Apple Push Notifications service (APNs)**.
+2. Unduh file `.p8` dan simpan dengan aman. Catat **Key ID** dan **Team ID**.
+3. Di Firebase Console, buka **Project settings → Cloud Messaging → Apple app configuration**, lalu unggah APNs Authentication Key dan isi Key ID serta Team ID.
+4. Jangan commit file `.p8`, sertifikat, atau private key ke Git.
+
+**C. Aktifkan capability di Xcode**
+
+Buka `ios/Runner.xcworkspace`, pilih target **Runner → Signing & Capabilities**:
+
+- Tambahkan **Push Notifications**.
+- Tambahkan **Background Modes**, lalu centang **Background fetch** dan **Remote notifications**.
+- Pastikan Team dan provisioning profile yang dipakai mendukung Push Notifications.
+- Biarkan Firebase App Delegate Proxy / method swizzling dalam keadaan default (aktif); jangan menambahkan `FirebaseAppDelegateProxyEnabled = false` ke `Info.plist`.
+
+File `ios/Runner/Info.plist` sudah mendeklarasikan `fetch` dan `remote-notification` pada `UIBackgroundModes`. Target iOS minimum proyek saat ini adalah iOS 15.
+
+**D. Jalankan dan uji di iPhone**
+
+Dari root repository pada Mac:
+
+```bash
+flutter pub get
+flutter devices
+flutter run -d <device-id>
+```
+
+Uji setidaknya tiga keadaan: aplikasi terbuka (foreground), aplikasi di background, dan aplikasi ditutup lalu notifikasi diketuk. Notifikasi foreground iOS ditampilkan oleh sistem melalui foreground presentation options; Android tetap memakai local notification. Pengguna dapat mengaktifkan atau menonaktifkan push melalui tab **Akun**.
+
+**Catatan penting:** FCM untuk iOS bergantung pada APNs dan sebaiknya divalidasi pada iPhone fisik dengan provisioning profile yang benar. Source code tidak dapat membuat Apple Developer credentials, mendaftarkan Bundle ID ke Apple, atau mengunggah APNs key ke Firebase. Tanpa langkah A dan B, toggle di aplikasi saja belum membuat iPhone dapat menerima push. Web push belum termasuk dalam perubahan ini.
+
+Dokumentasi resmi:
+- [Firebase Flutter setup](https://firebase.google.com/docs/flutter/setup)
+- [Firebase Cloud Messaging untuk Flutter](https://firebase.google.com/docs/cloud-messaging/flutter/get-started)
+- [Firebase Cloud Messaging untuk platform Apple](https://firebase.google.com/docs/cloud-messaging/ios/get-started)
+
 ## Menjalankan Computer Vision
 
 ### 1. Siapkan virtual environment dan dependency
