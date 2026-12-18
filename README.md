@@ -229,6 +229,18 @@ Dokumen kondisi terkini yang diperbarui secara periodik. Field inti yang digunak
 
 Dokumen kondisi terkini tidak dipakai sebagai titik riwayat agar tidak menghitung sampel terbaru berulang kali.
 
+### Konsistensi status kepadatan
+
+Dashboard, Riwayat, dan Analitik menggunakan persentase kapasitas yang sama:
+
+| Persentase kapasitas | Status |
+|---|---|
+| Di bawah 10% | SEPI |
+| 10% sampai kurang dari 50% | NORMAL |
+| 50% sampai kurang dari 80% | RAMAI |
+| 80% atau lebih | SANGAT RAMAI |
+
+
 ### Snapshot historis di `visitor_activity`
 
 Program menambahkan snapshot berkala dengan field agregat yang sama dan `isSnapshot: true`. Secara default interval snapshot adalah 60 detik. Halaman Riwayat dan Analitik menggunakan dokumen snapshot historis yang tersedia; jika proses baru berjalan sebentar, periode historis yang tersedia juga masih pendek.
@@ -257,10 +269,12 @@ Pada layar mobile (lebar kurang dari 600 logical pixel), Dashboard menampilkan k
 Dari root proyek Flutter:
 
 ```powershell
-flutter analyze
+flutter analyze --no-fatal-infos
 flutter test
 flutter build web
 ```
+
+Opsi `--no-fatal-infos` mengizinkan lint informasional (misalnya saran gaya/deprecation) agar tidak menggagalkan pemeriksaan. Warning dan error analyzer tetap menggagalkan perintah.
 
 Untuk memeriksa sintaks skrip Python:
 
