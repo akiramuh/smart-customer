@@ -2,7 +2,7 @@
 
 Smart Customer adalah prototipe sistem pemantauan pengunjung minimarket. Aplikasi Flutter menampilkan statistik dari Cloud Firestore, sedangkan program Python menggunakan YOLO dan OpenCV untuk mendeteksi orang, memperkirakan jumlah pengunjung yang masuk/keluar, serta mengirimkan data agregat ke Firestore.
 
-> **Status proyek:** fitur inti, ekspor CSV, log aktivitas, monitoring kamera, dan pengaturan peringatan sudah ada di branch `main`. Proyek saat ini ditargetkan untuk Firebase **Spark**. Pengelolaan akun dilakukan melalui Firebase Console; aplikasi tidak memakai Cloud Functions untuk fitur tersebut. Perubahan terbaru tetap harus diuji pada lingkungan lokal dan Firestore Rules harus di-deploy sebelum digunakan. Akurasi penghitungan, uji keamanan menyeluruh, dan ketahanan saat kamera/jaringan terputus juga masih perlu diuji.
+> **Status proyek:** fitur inti, ekspor CSV, log aktivitas, monitoring kamera, dan pengaturan peringatan sudah ada di branch `main`. Proyek saat ini ditargetkan untuk Firebase **Spark**. Pengelolaan akun dilakukan melalui Firebase Console; aplikasi tidak memakai Cloud Functions untuk fitur tersebut. Perubahan terbaru tetap harus diuji pada lingkungan lokal dan Firestore Rules harus di-deploy sebelum digunakan. Uji keamanan menyeluruh, validasi akurasi penghitungan, dan uji lapangan untuk pemutusan/pemulihan jaringan tetap diperlukan.
 
 ## Fitur
 
@@ -18,6 +18,7 @@ Smart Customer adalah prototipe sistem pemantauan pengunjung minimarket. Aplikas
 - Monitoring browser untuk status aktual kamera/Computer Vision, status perintah kamera, serta heartbeat terakhir.
 - Pengaturan peringatan keramaian dari browser yang diteruskan ke proses Python untuk mengaktifkan/menonaktifkan FCM.
 - Mode Computer Vision operasional berjalan tanpa jendela preview; preview hanya digunakan saat debugging.
+- Mode offline-first pada Computer Vision: state disimpan ke SQLite, snapshot historis masuk antrean lokal, dan Firestore disinkronkan ulang saat koneksi pulih.
 
 ## Arsitektur singkat
 
@@ -26,6 +27,8 @@ Kamera
   ↓
 Python + OpenCV + YOLO/ByteTrack
   ↓ data agregat
+SQLite lokal (state + antrean snapshot)
+  ↓ sinkronisasi saat online
 Firebase Admin SDK (Python)
   ↓
 Cloud Firestore
@@ -253,6 +256,27 @@ Menyimpan state penghitung yang digunakan program Python untuk memulihkan hitung
 
 Desain ini mengasumsikan **satu proses Computer Vision aktif per `cameraId`**. Jangan menjalankan dua proses dengan `--camera-id` yang sama karena keduanya dapat saling menimpa data. Beberapa kamera memerlukan strategi agregasi sebelum angka dapat dianggap sebagai total satu toko.
 
+### Ketahanan saat internet terputus (offline-first)
+
+Computer Vision sekarang menyimpan state penghitung dan antrean snapshot ke SQLite lokal sebelum mencoba menulis ke Firestore. File default berada di `computer_vision/data/smart_customer_<camera-id>.sqlite3`; gunakan `--local-db` untuk memilih lokasi lain. File database dan journal SQLite diabaikan oleh Git.
+
+- Kamera dan inference tetap berjalan saat Firestore tidak dapat diakses, selama komputer, kamera, proses Python, model YOLO, dan service-account credentials tersedia secara lokal.
+- Jumlah masuk/keluar dan occupancy disimpan lokal setiap kali ada crossing, sehingga dapat dipulihkan setelah proses Python dimulai ulang.
+- Snapshot historis yang belum terkirim disimpan sebagai antrean. Saat koneksi pulih, maksimal 200 snapshot dikirim per batch; timestamp aslinya dipertahankan. ID dokumen tetap digunakan saat retry sehingga penulisan ulang tidak menggandakan snapshot.
+- State konfigurasi terakhir dari `visitor_commands/{cameraId}` disimpan lokal. Perintah baru dari aplikasi tidak dapat diterima ketika offline; perintah tersebut baru diproses setelah Python tersambung kembali.
+- Dashboard Flutter Web/Mobile dan autentikasi berbasis role tetap memerlukan internet. Pemeriksaan role tidak dilonggarkan agar cache role yang kedaluwarsa tidak membuka akses yang sudah dicabut.
+- Pada pemasangan pertama yang belum memiliki database lokal, bila internet mati maka state cloud sebelumnya tidak dapat dipulihkan; penghitung lokal mulai dari nol. Jalankan sekali dengan internet agar state awal tersalin.
+- Untuk menjalankan tanpa internet, dependency Python, service-account file, dan bobot model `yolo26n.pt` harus sudah tersedia di komputer. Unduhan model pertama kali memerlukan internet.
+- FCM perlu koneksi untuk mengirim notifikasi. Proses Python akan mencoba lagi selama proses tetap berjalan dan kondisi ambang masih terpenuhi.
+
+Uji lokal antrean SQLite:
+
+```powershell
+python -m unittest discover -s computer_vision/tests -v
+```
+
+Mekanisme ini melindungi data agregat dan snapshot setelah tersimpan ke SQLite. Ia tidak dapat merekonstruksi crossing yang belum sempat diproses kamera, mengatasi mati listrik sebelum commit lokal, atau menjamin hitungan akurat saat kamera/perangkat tidak aktif.
+
 ## Kontrol kamera dari aplikasi mobile
 
 Pada layar mobile (lebar kurang dari 600 logical pixel), Dashboard menampilkan kartu **Kontrol Kamera**. Switch mengirim perintah ke dokumen `visitor_commands/minimarket-main`, bukan menulis langsung ke koleksi statistik.
@@ -294,6 +318,6 @@ Build web lokal menghasilkan file di `build/web`; perintah ini belum memublikasi
 
 ## Status dan pekerjaan lanjutan
 
-Fitur ekspor CSV, log aktivitas, monitoring kamera, dan kontrol peringatan tersedia di source code. Pada paket Spark, manajemen akun dilakukan melalui Firebase Console dan Cloud Functions tidak di-deploy. **Fitur belum dapat dianggap aktif di Firebase sebelum Firestore Rules di-deploy, dependency Flutter dipasang, serta skrip Python lokal diperbarui.** Build dan tes untuk revisi ini juga belum dijalankan pada mesin pengembang.
+Fitur ekspor CSV, log aktivitas, monitoring kamera, dan kontrol peringatan tersedia di source code. Pada paket Spark, manajemen akun dilakukan melalui Firebase Console dan Cloud Functions tidak di-deploy. **Fitur belum dapat dianggap aktif di Firebase sebelum Firestore Rules di-deploy, dependency Flutter dipasang, serta skrip Python lokal diperbarui.** Build dan uji lapangan pemutusan/pemulihan jaringan tetap perlu dijalankan pada mesin pengembang.
 
 Status CI terbaru dapat diperiksa pada tab [GitHub Actions](https://github.com/akiramuh/smart-customer/actions). CI mencakup analisis dan widget test Flutter, tetapi tidak menggantikan build web lokal, deploy Firestore Rules, uji akses role, uji koneksi terputus/pemulihan, maupun validasi akurasi dan kalibrasi kamera.
