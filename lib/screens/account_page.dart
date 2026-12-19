@@ -1,6 +1,8 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../screens/user_management_page.dart';
 import '../services/app_theme_controller.dart';
 import '../services/notification_service.dart';
 
@@ -16,11 +18,28 @@ class _AccountPageState extends State<AccountPage> {
   bool _loadingNotificationStatus = true;
   bool _updatingNotification = false;
   bool _signingOut = false;
+  bool _isAdmin = false;
 
   @override
   void initState() {
     super.initState();
     _loadNotificationStatus();
+    _loadRole();
+  }
+
+  Future<void> _loadRole() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return;
+      final snapshot = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      if (!mounted) return;
+      setState(() => _isAdmin = snapshot.data()?['role'] == 'admin');
+    } catch (_) {
+      if (mounted) setState(() => _isAdmin = false);
+    }
   }
 
   Future<void> _loadNotificationStatus() async {
@@ -266,6 +285,58 @@ class _AccountPageState extends State<AccountPage> {
               ],
             ),
           ),
+          if (_isAdmin) ...[
+            const SizedBox(height: 22),
+            Padding(
+              padding: const EdgeInsets.only(left: 2, bottom: 10),
+              child: Text(
+                'ADMINISTRASI',
+                style: TextStyle(
+                  color: colors.onSurfaceVariant,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1,
+                ),
+              ),
+            ),
+            Material(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(18),
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
+                leading: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(
+                    Icons.manage_accounts_outlined,
+                    color: colors.onPrimaryContainer,
+                  ),
+                ),
+                title: const Text(
+                  'Kelola Pengguna',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text(
+                  'Buat akun, ubah role, nonaktifkan, atau hapus akun.',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const UserManagementPage(),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
           const SizedBox(height: 22),
           Padding(
             padding: const EdgeInsets.only(left: 2, bottom: 10),
