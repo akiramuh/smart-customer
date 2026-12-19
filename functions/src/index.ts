@@ -134,7 +134,7 @@ async function auditSafely(
 /**
  * Prevents removing or disabling the last active administrator account.
  *
- * @param db Firestore instance used for administrator checks.
+ * @param {object} db Firestore instance used for administrator checks.
  * @param {string} targetUid UID of the account being changed.
  */
 async function requireAnotherAdmin(
