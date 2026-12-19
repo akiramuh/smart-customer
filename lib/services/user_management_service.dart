@@ -75,17 +75,20 @@ class UserManagementService {
 
   Future<void> updateUser({
     required String uid,
-    required String email,
-    required String displayName,
-    required String role,
+    String? email,
+    String? displayName,
+    String? role,
   }) async {
-    await _invoke({
+    final payload = <String, dynamic>{
       'action': 'update',
       'uid': uid,
-      'email': email.trim(),
-      'displayName': displayName.trim(),
-      'role': role,
-    });
+    };
+    if (email != null) payload['email'] = email.trim();
+    if (displayName != null) {
+      payload['displayName'] = displayName.trim();
+    }
+    if (role != null) payload['role'] = role;
+    await _invoke(payload);
   }
 
   Future<void> setDisabled({

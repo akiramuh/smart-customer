@@ -126,12 +126,18 @@ class _UserManagementPageState extends State<UserManagementPage> {
         successMessage: 'Akun pengguna berhasil dibuat.',
       );
     } else {
+      final email = values.email == user.email ? null : values.email;
+      final displayName = values.displayName == user.displayName
+          ? null
+          : values.displayName;
+      final role = values.role == user.role ? null : values.role;
+      if (email == null && displayName == null && role == null) return;
       await _runAction(
         () => _service.updateUser(
           uid: user.uid,
-          email: values.email,
-          displayName: values.displayName,
-          role: values.role,
+          email: email,
+          displayName: displayName,
+          role: role,
         ),
         successMessage: 'Data pengguna berhasil diperbarui.',
       );
@@ -506,6 +512,10 @@ class _UserEditorDialogState extends State<_UserEditorDialog> {
                     border: OutlineInputBorder(),
                   ),
                   items: const [
+                    DropdownMenuItem(
+                      value: 'belum_diatur',
+                      child: Text('Belum diatur'),
+                    ),
                     DropdownMenuItem(
                       value: 'admin',
                       child: Text('Administrator'),
