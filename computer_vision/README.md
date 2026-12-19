@@ -77,6 +77,47 @@ dengan statistik kamera produksi. Sesudah koordinat dan arah benar, jalankan tan
 - `--crossing-confirm-frames`: jumlah frame berturut-turut di sisi seberang sebelum crossing dikonfirmasi.
 - `--source`: indeks perangkat, path video, atau URL stream. Jika dihilangkan, program memakai `SMART_CUSTOMER_CAMERA_URL` atau `--camera`.
 
+## Estimasi kategori visual pengunjung (opsional)
+
+YOLO26n tetap hanya mendeteksi orang dan ByteTrack tetap mengelola ID. Estimasi
+kategori visual pria/perempuan memakai model klasifikasi gambar Ultralytics terpisah
+yang harus dilatih dan dievaluasi menggunakan data yang sesuai dengan sudut kamera
+eksternal toko. Bobot model tidak disertakan dalam repository.
+
+Model klasifikasi wajib memiliki dua nama kelas yang dapat dipetakan ke:
+- `male` / `man` / `laki-laki` / `pria`
+- `female` / `woman` / `perempuan` / `wanita`
+
+Aktifkan hanya dengan menyediakan bobot lokal:
+
+```powershell
+python .\computer_vision\count_customers.py `
+  --gender-model ".\computer_vision\models\visitor_gender_classifier.pt" `
+  --gender-min-confidence 0.70 `
+  --gender-min-observations 3 `
+  --gender-sample-interval 6 `
+  --preview
+```
+
+Jika `--gender-model` tidak diberikan, seluruh pengunjung tetap dihitung pada
+kategori `Unknown`; classifier tidak menebak berdasarkan YOLO26n. Kategori dihitung
+saat crossing IN terkonfirmasi, bukan untuk setiap frame dan bukan saat OUT.
+Hanya penghitung agregat yang disimpan ke SQLite/Firestore; crop, frame, dan hasil
+per-ID tidak disimpan atau dikirim.
+
+Istilah pria/perempuan pada fitur ini adalah **estimasi presentasi visual**, bukan
+penentuan jenis kelamin biologis atau identitas gender seseorang. Penampilan luar
+tidak dapat memastikan hal tersebut. Hasil yang tidak cukup jelas menjadi `Unknown`.
+Gunakan hanya rekaman yang pengambilannya sah dan dataset pelatihan/evaluasi dengan
+dasar izin yang sesuai. Ukur akurasi per kategori, jumlah Unknown, serta kesalahan
+pada kondisi siang/malam, jarak berbeda, pakaian berbeda, dan orang yang berpapasan
+sebelum mengaktifkannya untuk operasional.
+
+Field agregat Firestore: `totalMasukLakiLaki`, `totalMasukPerempuan`,
+`totalMasukUnknown`, dan `genderClassifierEnabled`. Data lama yang belum memiliki
+field kategori dimigrasikan ke `Unknown` agar jumlah kategori tetap sejalan dengan
+total masuk.
+
 ## Menjalankan
 
 Dari root repository, jalankan:

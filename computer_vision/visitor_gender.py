@@ -1,0 +1,231 @@
+"""Opt-in, local-only visual gender-presentation estimation.
+
+This module does not identify a person's actual sex or gender identity. It produces
+only a coarse visual estimate from a custom-trained Ultralytics classification
+model. Low-confidence or insufficient observations resolve to "unknown".
+
+No frame, crop, or person-level classification is persisted or sent to Firestore.
+Only aggregate entry counters are published by the caller.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from time import monotonic
+from typing import Mapping
+
+MALE = "male"
+FEMALE = "female"
+UNKNOWN = "unknown"
+
+
+def normalize_gender_label(label: str) -> str | None:
+    normalized = (
+        str(label).strip().lower()
+        .replace("_", " ")
+        .replace("-", " ")
+        .replace("/", " ")
+    )
+    normalized = " ".join(normalized.split())
+    if normalized in {"male", "man", "men", "boy", "laki laki", "pria"}:
+        return MALE
+    if normalized in {"female", "woman", "women", "girl", "perempuan", "wanita"}:
+        return FEMALE
+    return None
+
+
+@dataclass
+class _TrackScores:
+    male_total: float = 0.0
+    female_total: float = 0.0
+    observations: int = 0
+    last_seen: float = field(default_factory=monotonic)
+
+
+class TrackGenderAggregator:
+    """Smooth repeated classifier probabilities per tracker ID without storing images."""
+
+    def __init__(
+        self,
+        *,
+        min_observations: int = 3,
+        min_confidence: float = 0.70,
+        min_margin: float = 0.15,
+        track_timeout_seconds: float = 15.0,
+    ) -> None:
+        if min_observations < 1:
+            raise ValueError("min_observations must be at least 1.")
+        if not 0.0 <= min_confidence <= 1.0:
+            raise ValueError("min_confidence must be between 0 and 1.")
+        if not 0.0 <= min_margin <= 1.0:
+            raise ValueError("min_margin must be between 0 and 1.")
+        if track_timeout_seconds <= 0:
+            raise ValueError("track_timeout_seconds must be greater than zero.")
+        self.min_observations = int(min_observations)
+        self.min_confidence = float(min_confidence)
+        self.min_margin = float(min_margin)
+        self.track_timeout_seconds = float(track_timeout_seconds)
+        self._tracks: dict[int, _TrackScores] = {}
+
+    def _prune(self, now: float) -> None:
+        expired = [
+            track_id for track_id, state in self._tracks.items()
+            if now - state.last_seen > self.track_timeout_seconds
+        ]
+        for track_id in expired:
+            del self._tracks[track_id]
+
+    def touch(self, track_id: int, *, now: float | None = None) -> None:
+        timestamp = monotonic() if now is None else float(now)
+        self._prune(timestamp)
+        self._tracks.setdefault(int(track_id), _TrackScores()).last_seen = timestamp
+
+    def add_observation(
+        self,
+        track_id: int,
+        probabilities: Mapping[str, float],
+        *,
+        now: float | None = None,
+    ) -> None:
+        timestamp = monotonic() if now is None else float(now)
+        self.touch(track_id, now=timestamp)
+        male = float(probabilities.get(MALE, 0.0))
+        female = float(probabilities.get(FEMALE, 0.0))
+        if not 0.0 <= male <= 1.0 or not 0.0 <= female <= 1.0:
+            raise ValueError("Classifier probabilities must be between 0 and 1.")
+        state = self._tracks[int(track_id)]
+        state.male_total += male
+        state.female_total += female
+        state.observations += 1
+
+    def estimate(self, track_id: int, *, now: float | None = None) -> str:
+        timestamp = monotonic() if now is None else float(now)
+        self._prune(timestamp)
+        state = self._tracks.get(int(track_id))
+        if state is None or state.observations < self.min_observations:
+            return UNKNOWN
+        male_mean = state.male_total / state.observations
+        female_mean = state.female_total / state.observations
+        if abs(male_mean - female_mean) < self.min_margin:
+            return UNKNOWN
+        if male_mean >= self.min_confidence and male_mean > female_mean:
+            return MALE
+        if female_mean >= self.min_confidence and female_mean > male_mean:
+            return FEMALE
+        return UNKNOWN
+
+    def clear(self) -> None:
+        self._tracks.clear()
+
+
+class VisitorGenderClassifier:
+    """Run a local Ultralytics classifier on sampled crops of tracked people."""
+
+    def __init__(
+        self,
+        weights_path: str | Path,
+        *,
+        min_confidence: float = 0.70,
+        min_observations: int = 3,
+        sample_interval_frames: int = 6,
+    ) -> None:
+        if sample_interval_frames < 1:
+            raise ValueError("sample_interval_frames must be at least 1.")
+        try:
+            from ultralytics import YOLO
+        except ImportError as exc:
+            raise RuntimeError("Ultralytics is required for the optional classifier.") from exc
+        path = Path(weights_path).expanduser()
+        if not path.is_file():
+            raise ValueError(f"Classification weights not found: {path}")
+        self.model = YOLO(str(path))
+        task = getattr(self.model, "task", None)
+        if task and task != "classify":
+            raise ValueError(f"Expected an Ultralytics classification model, got task={task!r}.")
+
+        names = self.model.names
+        name_items = names.items() if isinstance(names, dict) else enumerate(names)
+        self.class_categories: dict[int, str] = {}
+        for index, name in name_items:
+            category = normalize_gender_label(str(name))
+            if category:
+                self.class_categories[int(index)] = category
+        if set(self.class_categories.values()) != {MALE, FEMALE}:
+            raise ValueError(
+                "Classifier labels must include both male/pria and female/perempuan classes."
+            )
+
+        self.aggregator = TrackGenderAggregator(
+            min_observations=min_observations,
+            min_confidence=min_confidence,
+        )
+        self.sample_interval_frames = int(sample_interval_frames)
+        self._last_sample_frame: dict[int, int] = {}
+        self._last_seen: dict[int, float] = {}
+        self.track_timeout_seconds = 15.0
+
+    def _prune(self, now: float) -> None:
+        expired = [
+            track_id for track_id, last_seen in self._last_seen.items()
+            if now - last_seen > self.track_timeout_seconds
+        ]
+        for track_id in expired:
+            self._last_seen.pop(track_id, None)
+            self._last_sample_frame.pop(track_id, None)
+
+    def observe(
+        self,
+        track_id: int,
+        frame,
+        box: tuple[int, int, int, int],
+        *,
+        frame_index: int,
+    ) -> None:
+        now = monotonic()
+        self._prune(now)
+        key = int(track_id)
+        self._last_seen[key] = now
+        self.aggregator.touch(key, now=now)
+        last_sample = self._last_sample_frame.get(key)
+        if last_sample is not None and frame_index - last_sample < self.sample_interval_frames:
+            return
+
+        height, width = frame.shape[:2]
+        x1, y1, x2, y2 = box
+        x1 = max(0, min(width, int(x1)))
+        x2 = max(0, min(width, int(x2)))
+        y1 = max(0, min(height, int(y1)))
+        y2 = max(0, min(height, int(y2)))
+        if x2 - x1 < 24 or y2 - y1 < 40:
+            return
+        crop = frame[y1:y2, x1:x2]
+        if crop.size == 0:
+            return
+
+        self._last_sample_frame[key] = frame_index
+        results = self.model.predict(source=crop, verbose=False)
+        if not results or results[0].probs is None:
+            raise RuntimeError("The supplied model must be an Ultralytics image-classification model.")
+        raw_scores = results[0].probs.data
+        if hasattr(raw_scores, "detach"):
+            values = raw_scores.detach().cpu().tolist()
+        elif hasattr(raw_scores, "tolist"):
+            values = raw_scores.tolist()
+        else:
+            values = list(raw_scores)
+        if len(values) <= max(self.class_categories):
+            raise RuntimeError("Classifier output does not match class-name metadata.")
+
+        scores = {MALE: 0.0, FEMALE: 0.0}
+        for class_index, category in self.class_categories.items():
+            scores[category] += float(values[class_index])
+        self.aggregator.add_observation(key, scores, now=now)
+
+    def estimate(self, track_id: int) -> str:
+        return self.aggregator.estimate(int(track_id))
+
+    def clear(self) -> None:
+        self.aggregator.clear()
+        self._last_sample_frame.clear()
+        self._last_seen.clear()

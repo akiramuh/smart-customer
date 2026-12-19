@@ -76,6 +76,53 @@ class OfflineStoreTests(unittest.TestCase):
         self.assertEqual(state["current_inside"], 2)
         self.assertEqual(pending[0]["document_id"], pending_id)
 
+    def test_gender_counts_are_persisted(self):
+        self.store.save_state(
+            "camera-gender", date_key="2026-12-19", entries=10, exits=3,
+            current_inside=7, max_capacity=40, sensor_online=True,
+            updated_at_ms=9000, male_entries=4, female_entries=5,
+            unknown_entries=1,
+        )
+        state = self.store.load_state("camera-gender")
+        self.assertEqual(state["male_entries"], 4)
+        self.assertEqual(state["female_entries"], 5)
+        self.assertEqual(state["unknown_entries"], 1)
+
+    def test_legacy_database_migrates_old_entries_to_unknown(self):
+        legacy_path = Path(self.temp_dir.name) / "legacy.sqlite3"
+        import sqlite3
+
+        connection = sqlite3.connect(legacy_path)
+        connection.execute(
+            """CREATE TABLE camera_state (
+                camera_id TEXT PRIMARY KEY,
+                date_key TEXT NOT NULL,
+                entries INTEGER NOT NULL,
+                exits INTEGER NOT NULL,
+                current_inside INTEGER NOT NULL,
+                max_capacity INTEGER NOT NULL,
+                sensor_online INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                is_synced INTEGER NOT NULL DEFAULT 0
+            )"""
+        )
+        connection.execute(
+            """INSERT INTO camera_state VALUES
+               ('legacy-camera', '2026-12-19', 17, 4, 13, 40, 1, 12345, 1)"""
+        )
+        connection.commit()
+        connection.close()
+
+        migrated = OfflineStore(legacy_path)
+        try:
+            state = migrated.load_state("legacy-camera")
+            self.assertEqual(state["entries"], 17)
+            self.assertEqual(state["male_entries"], 0)
+            self.assertEqual(state["female_entries"], 0)
+            self.assertEqual(state["unknown_entries"], 17)
+        finally:
+            migrated.close()
+
     def test_command_cache_survives_restart(self):
         self.store.set_setting(
             "minimarket-main", "last_commands", {"cameraEnabled": False, "maxCapacity": 55}

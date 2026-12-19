@@ -23,6 +23,6 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile Computer Vision scripts
-        run: python -m py_compile computer_vision/count_customers.py computer_vision/line_counter.py computer_vision/offline_store.py
+        run: python -m py_compile computer_vision/count_customers.py computer_vision/line_counter.py computer_vision/offline_store.py computer_vision/visitor_gender.py
       - name: Run offline storage tests
         run: python -m unittest discover -s computer_vision/tests -v
