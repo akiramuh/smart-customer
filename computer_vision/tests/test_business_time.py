@@ -15,7 +15,7 @@ class BusinessDateKeyTests(unittest.TestCase):
 
     def test_accepts_an_instant_with_another_timezone(self):
         utc_plus_two = timezone(timedelta(hours=2))
-        instant = datetime(2026, 12, 19, 18, 0, 0, tzinfo=utc_plus_two)
+        instant = datetime(2026, 12, 19, 19, 0, 0, tzinfo=utc_plus_two)
         self.assertEqual(business_date_key(instant), "2026-12-20")
 
     def test_rejects_naive_datetime(self):
