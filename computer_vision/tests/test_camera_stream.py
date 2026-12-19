@@ -79,8 +79,13 @@ class CameraStreamTests(unittest.TestCase):
         self.assertEqual(cv2.calls[0][2][3], 5000)
 
     def test_network_source_fails_closed_without_timeout_support(self):
-        cv2 = FakeCV2()
-        del cv2.CAP_PROP_READ_TIMEOUT_MSEC
+        class FakeCV2WithoutReadTimeout(FakeCV2):
+            def __getattribute__(self, name):
+                if name == "CAP_PROP_READ_TIMEOUT_MSEC":
+                    raise AttributeError(name)
+                return super().__getattribute__(name)
+
+        cv2 = FakeCV2WithoutReadTimeout()
         with self.assertRaisesRegex(RuntimeError, "bounded network-camera timeouts"):
             open_capture(cv2, "rtsp://camera/stream")
         self.assertEqual(cv2.calls, [])
