@@ -25,11 +25,13 @@ import cv2
 
 try:
     from .daily_counters import roll_daily_counters
+    from .gender_counts import normalize_gender_entry_counts
     from .offline_store import OfflineStore
     from .line_counter import VirtualLineCounter
     from .visitor_gender import VisitorGenderClassifier
 except ImportError:  # Supports running this file directly from the repository root.
     from daily_counters import roll_daily_counters
+    from gender_counts import normalize_gender_entry_counts
     from offline_store import OfflineStore
     from line_counter import VirtualLineCounter
     from visitor_gender import VisitorGenderClassifier
@@ -272,25 +274,29 @@ class FirestorePublisher:
                 print("Restored newer SQLite state; Firestore will be updated.")
             else:
                 remote_entries = max(0, self._to_int(remote_data.get("totalMasuk")))
-                has_gender_counts = all(
-                    key in remote_data
-                    for key in (
-                        "totalMasukLakiLaki",
-                        "totalMasukPerempuan",
-                        "totalMasukUnknown",
-                    )
+                male_entries, female_entries, unknown_entries = normalize_gender_entry_counts(
+                    remote_entries,
+                    male_entries=(
+                        remote_data.get("totalMasukLakiLaki")
+                        if "totalMasukLakiLaki" in remote_data else None
+                    ),
+                    female_entries=(
+                        remote_data.get("totalMasukPerempuan")
+                        if "totalMasukPerempuan" in remote_data else None
+                    ),
+                    unknown_entries=(
+                        remote_data.get("totalMasukUnknown")
+                        if "totalMasukUnknown" in remote_data else None
+                    ),
                 )
                 selected = {
                     "date_key": remote_data.get("dateKey") or today,
                     "entries": remote_entries,
                     "exits": self._to_int(remote_data.get("totalKeluar")),
                     "current_inside": self._to_int(remote_data.get("jumlahDiDalam")),
-                    "male_entries": self._to_int(remote_data.get("totalMasukLakiLaki")),
-                    "female_entries": self._to_int(remote_data.get("totalMasukPerempuan")),
-                    "unknown_entries": (
-                        self._to_int(remote_data.get("totalMasukUnknown"))
-                        if has_gender_counts else remote_entries
-                    ),
+                    "male_entries": male_entries,
+                    "female_entries": female_entries,
+                    "unknown_entries": unknown_entries,
                     "max_capacity": self._to_int(remote_data.get("maxCapacity")) or self.max_capacity,
                     "sensor_online": bool(remote_data.get("sensorOnline", False)),
                     "updated_at_ms": remote_updated or int(time.time() * 1000),
@@ -335,9 +341,16 @@ class FirestorePublisher:
         if selected.get("date_key") == today:
             entries = max(0, self._to_int(selected.get("entries")))
             exits = max(0, self._to_int(selected.get("exits")))
-            self.male_entries = max(0, self._to_int(selected.get("male_entries")))
-            self.female_entries = max(0, self._to_int(selected.get("female_entries")))
-            self.unknown_entries = max(0, self._to_int(selected.get("unknown_entries")))
+            (
+                self.male_entries,
+                self.female_entries,
+                self.unknown_entries,
+            ) = normalize_gender_entry_counts(
+                entries,
+                male_entries=selected.get("male_entries"),
+                female_entries=selected.get("female_entries"),
+                unknown_entries=selected.get("unknown_entries"),
+            )
         else:
             entries, exits = 0, 0
             self.reset_daily_gender_counts()
