@@ -32,6 +32,51 @@ $HOME\firebase-keys\smart-customer-ecc66-service-account.json
 
 Jangan pernah memasukkan service-account key ke Git. Alternatifnya, gunakan Application Default Credentials (ADC) yang sudah dikonfigurasi pada komputer.
 
+## Penempatan dan kalibrasi kamera eksternal
+
+Untuk pemasangan yang mengikuti referensi people-counting, letakkan kamera **di luar toko**
+pada posisi samping/diagonal yang menghadap jalur pintu. Kamera tidak perlu dipasang
+tepat di atas pintu atau di dalam toko. Pastikan area ambang pintu terlihat jelas dan
+garis hitung tidak terlalu jauh ke trotoar agar orang yang hanya melintas di depan toko
+tidak ikut dihitung.
+
+Sistem mendukung webcam/USB camera, file video, serta RTSP/HTTP stream yang dapat
+dibuka oleh OpenCV. Untuk stream kamera jaringan, simpan URL (termasuk kredensial bila
+ada) di environment variable, bukan di source code atau repository:
+
+```powershell
+$env:SMART_CUSTOMER_CAMERA_URL = "rtsp://<user>:<password>@<ip-camera>/<stream-path>"
+```
+
+Atur garis dalam koordinat relatif terhadap frame (rentang 0 sampai 1). Titik pertama
+dan kedua mengikuti posisi visual garis pada gambar; garis boleh horizontal maupun
+diagonal. Contoh berikut hanya ilustrasi awal dan wajib dikalibrasi lewat preview:
+
+```powershell
+python .\computer_vision\count_customers.py `
+  --source "$env:SMART_CUSTOMER_CAMERA_URL" `
+  --line-start 0.15,0.64 `
+  --line-end 0.86,0.56 `
+  --entry-direction positive-to-negative `
+  --camera-id "calibration-test" `
+  --preview
+```
+
+Di preview, garis kuning adalah virtual line, titik A/B menandai urutan garis, dan
+titik kuning pada setiap bounding box menunjukkan anchor **bottom-center**. Arah IN
+ditentukan oleh `--entry-direction`; jika orang yang masuk justru menambah OUT,
+balik nilainya antara `positive-to-negative` dan `negative-to-positive`.
+
+Gunakan `--camera-id` khusus untuk uji kalibrasi agar data pengujian tidak bercampur
+dengan statistik kamera produksi. Sesudah koordinat dan arah benar, jalankan tanpa
+`--preview` untuk mode operasional (headless). Parameter penting:
+
+- `--line-start X,Y` dan `--line-end X,Y`: dua ujung garis virtual dalam koordinat frame ternormalisasi.
+- `--entry-direction`: transisi sisi yang dianggap IN; arah sebaliknya menjadi OUT.
+- `--line-deadband-px`: jarak toleransi di sekitar garis untuk mengurangi jitter.
+- `--crossing-confirm-frames`: jumlah frame berturut-turut di sisi seberang sebelum crossing dikonfirmasi.
+- `--source`: indeks perangkat, path video, atau URL stream. Jika dihilangkan, program memakai `SMART_CUSTOMER_CAMERA_URL` atau `--camera`.
+
 ## Menjalankan
 
 Dari root repository, jalankan:
@@ -79,8 +124,8 @@ File database, WAL, dan SHM tidak boleh di-commit. Jangan meletakkan database di
 
 ## Catatan
 
-- Default kamera adalah device index `0`.
-- Default model adalah `yolo26n.pt` (YOLO26n object detection); penghitungan menggunakan titik tengah bounding box dan ID tracking dari ByteTrack.
+- Default kamera adalah device index `0`; sumber kamera jaringan dapat diberikan lewat `--source` atau `SMART_CUSTOMER_CAMERA_URL`.
+- Default model adalah `yolo26n.pt` (YOLO26n object detection); penghitungan memakai bottom-center bounding box, ID tracking dari ByteTrack, dan virtual line dengan dua titik yang dapat dikalibrasi.
 - Default interval heartbeat Firestore adalah 15 detik dan snapshot riwayat 60 detik.
 - Gunakan satu proses aktif untuk setiap `cameraId` agar data tidak saling menimpa.
 - Akurasi hitungan bergantung pada posisi kamera, pencahayaan, occlusion, dan stabilitas tracking. Lakukan kalibrasi sebelum digunakan operasional.
