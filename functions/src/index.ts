@@ -17,8 +17,9 @@ type CallableData = Record<string, unknown>;
  * Read a trimmed string from callable data.
  * @param {CallableData} data Callable request payload.
  * @param {string} key Property name to read.
- * @param {boolean} required Whether an empty or missing value should be rejected.
- * @return {string|undefined} Trimmed value, or undefined when optional and absent.
+ * @param {boolean} required Whether an empty or missing value is rejected.
+ * @return {string|undefined} Trimmed value, or undefined when optional
+ * and absent.
  */
 function readString(
   data: CallableData,
@@ -133,7 +134,7 @@ async function auditSafely(
 
 /**
  * Prevent removing the final active administrator account.
- * @param {ReturnType<typeof getFirestore>} db Firestore instance for role lookups.
+ * @param {Object} db Firestore instance used for role lookups.
  * @param {string} targetUid UID of the user being changed or removed.
  * @return {Promise<void>} Resolves when another active admin exists.
  */
