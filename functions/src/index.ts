@@ -134,7 +134,7 @@ async function auditSafely(
 /**
  * Prevents removing or disabling the last active administrator account.
  *
- * @param {ReturnType<typeof getFirestore>} db Firestore instance.
+ * @param db Firestore instance used for administrator checks.
  * @param {string} targetUid UID of the account being changed.
  */
 async function requireAnotherAdmin(
@@ -310,8 +310,8 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     }, {merge: true});
     await auditSafely(actorUid, request.auth.token.email,
       data.disabled ? "user.disabled" : "user.enabled",
-      data.disabled ? "Akun pengguna dinonaktifkan."
-        : "Akun pengguna diaktifkan kembali.",
+      data.disabled ? "Akun pengguna dinonaktifkan." :
+        "Akun pengguna diaktifkan kembali.",
       {targetUid});
     return {success: true};
   }
