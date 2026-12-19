@@ -50,7 +50,7 @@ $env:SMART_CUSTOMER_CAMERA_URL = "rtsp://<user>:<password>@<ip-camera>/<stream-p
 
 Atur garis dalam koordinat relatif terhadap frame (rentang 0 sampai 1). Titik pertama
 dan kedua mengikuti posisi visual garis pada gambar; garis boleh horizontal maupun
-diagonal. Contoh berikut hanya ilustrasi awal dan wajib dikalibrasi lewat preview:
+diagonal. Hanya penyeberangan yang memotong segmen A-B yang dihitung; perpanjangan garis di luar ujung A/B diabaikan. Contoh berikut hanya ilustrasi awal dan wajib dikalibrasi lewat preview:
 
 ```powershell
 python .\computer_vision\count_customers.py `

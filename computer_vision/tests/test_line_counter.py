@@ -63,6 +63,15 @@ class VirtualLineCounterTests(unittest.TestCase):
         self.assertIsNone(counter.update(1, (500, 400), frame_size=self.frame_size, now=0))
         self.assertIsNone(counter.update(1, (500, 600), frame_size=self.frame_size, now=1))
 
+    def test_crossing_extension_outside_door_segment_is_ignored(self):
+        counter = VirtualLineCounter(
+            (0.2, 0.5), (0.8, 0.5), deadband_px=5, confirm_frames=1
+        )
+        counter.update(9, (100, 300), frame_size=self.frame_size, now=0)
+        self.assertIsNone(
+            counter.update(9, (100, 500), frame_size=self.frame_size, now=1)
+        )
+
     def test_expired_track_id_is_reinitialized(self):
         counter = VirtualLineCounter(
             (0.1, 0.5), (0.9, 0.5), deadband_px=5, confirm_frames=1,

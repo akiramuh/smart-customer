@@ -1,4 +1,4 @@
-"""Perspective-aware virtual-line crossing logic."""
+"""Perspective-aware finite virtual-line crossing logic."""
 
 from __future__ import annotations
 
@@ -13,13 +13,15 @@ Direction = Literal["negative-to-positive", "positive-to-negative"]
 @dataclass
 class _TrackState:
     stable_side: int | None
+    last_stable_point: tuple[float, float] | None
     pending_side: int | None
     pending_frames: int
+    pending_crosses_segment: bool
     last_seen: float
 
 
 class VirtualLineCounter:
-    """Detect stable tracked-object transitions across a configurable image line."""
+    """Detect stable track transitions across a finite, configurable image line."""
 
     def __init__(
         self,
@@ -83,6 +85,39 @@ class VirtualLineCounter:
         px, py = point
         return (dx * (py - ay) - dy * (px - ax)) / length
 
+    @staticmethod
+    def _cross(
+        first: tuple[float, float],
+        second: tuple[float, float],
+    ) -> float:
+        return first[0] * second[1] - first[1] * second[0]
+
+    def _movement_intersects_line_segment(
+        self,
+        previous_point: tuple[float, float],
+        current_point: tuple[float, float],
+        frame_size: tuple[int, int],
+    ) -> bool:
+        """Return true only if the movement path intersects the finite A-B segment."""
+        (ax, ay), (bx, by) = self.line_pixels(frame_size)
+        px, py = previous_point
+        qx, qy = current_point
+
+        movement = (qx - px, qy - py)
+        line_vector = (bx - ax, by - ay)
+        denominator = self._cross(movement, line_vector)
+        if abs(denominator) < 1e-9:
+            return False
+
+        offset = (ax - px, ay - py)
+        movement_ratio = self._cross(offset, line_vector) / denominator
+        line_ratio = self._cross(offset, movement) / denominator
+        epsilon = 1e-6
+        return (
+            -epsilon <= movement_ratio <= 1.0 + epsilon
+            and -epsilon <= line_ratio <= 1.0 + epsilon
+        )
+
     def _prune_expired(self, now: float) -> None:
         expired = [
             track_id
@@ -100,10 +135,11 @@ class VirtualLineCounter:
         frame_size: tuple[int, int],
         now: float | None = None,
     ) -> Direction | None:
-        """Return a confirmed crossing direction, if this track changed sides."""
+        """Return a confirmed crossing direction when the path crosses segment A-B."""
         timestamp = monotonic() if now is None else float(now)
+        current_point = (float(point[0]), float(point[1]))
         self._prune_expired(timestamp)
-        distance = self.signed_distance(point, frame_size)
+        distance = self.signed_distance(current_point, frame_size)
 
         if distance > self.deadband_px:
             observed_side = 1
@@ -117,26 +153,32 @@ class VirtualLineCounter:
         if state is None:
             self._tracks[key] = _TrackState(
                 stable_side=observed_side if observed_side else None,
+                last_stable_point=current_point if observed_side else None,
                 pending_side=None,
                 pending_frames=0,
+                pending_crosses_segment=False,
                 last_seen=timestamp,
             )
             return None
 
         state.last_seen = timestamp
         if observed_side == 0:
-            # In the hysteresis band: keep the previous stable side and wait.
+            # In the hysteresis band: retain the last point outside the band.
             return None
 
         if state.stable_side is None:
             state.stable_side = observed_side
+            state.last_stable_point = current_point
             state.pending_side = None
             state.pending_frames = 0
+            state.pending_crosses_segment = False
             return None
 
         if observed_side == state.stable_side:
+            state.last_stable_point = current_point
             state.pending_side = None
             state.pending_frames = 0
+            state.pending_crosses_segment = False
             return None
 
         if state.pending_side == observed_side:
@@ -144,15 +186,26 @@ class VirtualLineCounter:
         else:
             state.pending_side = observed_side
             state.pending_frames = 1
+            state.pending_crosses_segment = (
+                state.last_stable_point is not None
+                and self._movement_intersects_line_segment(
+                    state.last_stable_point, current_point, frame_size
+                )
+            )
 
         if state.pending_frames < self.confirm_frames:
             return None
 
         previous_side = state.stable_side
+        crossed_finite_segment = state.pending_crosses_segment
         state.stable_side = observed_side
+        state.last_stable_point = current_point
         state.pending_side = None
         state.pending_frames = 0
+        state.pending_crosses_segment = False
 
+        if not crossed_finite_segment:
+            return None
         if previous_side < observed_side:
             return "negative-to-positive"
         return "positive-to-negative"
