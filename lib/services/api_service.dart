@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/customer_event.dart';
 import '../models/customer_stats.dart';
+import '../utils/analytics_range.dart';
 
 /// Reads historical visitor snapshots produced by the Python CV process.
 ///
@@ -18,15 +19,24 @@ class ApiService {
   CollectionReference<Map<String, dynamic>> get _collection =>
       _firestore.collection('visitor_activity');
 
-  /// When no date range is supplied, keep legacy callers bounded. The
-  /// Analytics screen always supplies a date range and therefore reads every
-  /// matching document rather than silently stopping at the newest 500.
+  /// When no date range is supplied, keep legacy callers bounded. Date-bounded
+  /// analytics queries are restricted to a maximum of 31 days to avoid
+  /// unexpectedly large real-time listeners.
   static const int _maxRecords = 500;
 
   Stream<List<_HistoryRecord>> _watchRecords({
     DateTime? startAt,
     DateTime? endBefore,
   }) {
+    if ((startAt == null) != (endBefore == null)) {
+      throw ArgumentError(
+        'startAt and endBefore must either both be provided or both be null.',
+      );
+    }
+    if (startAt != null && endBefore != null) {
+      validateAnalyticsRange(startAt: startAt, endBefore: endBefore);
+    }
+
     Query<Map<String, dynamic>> query =
         _collection.orderBy('timestamp', descending: true);
 

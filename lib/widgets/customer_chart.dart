@@ -122,7 +122,7 @@ class CustomerChart extends StatelessWidget {
               ),
               const SizedBox(height: 5),
               const Text(
-                'Perubahan jumlah orang yang berada di dalam minimarket.',
+                'Tren menggunakan hingga 60 snapshot historis terbaru.',
                 style: TextStyle(color: _muted, fontSize: 12),
               ),
               const SizedBox(height: 5),

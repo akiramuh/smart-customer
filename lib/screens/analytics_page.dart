@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/customer_event.dart';
 import '../services/api_service.dart';
+import '../utils/analytics_range.dart';
 import '../utils/csv_export.dart';
 import '../widgets/info_card.dart';
 
@@ -61,6 +62,31 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     );
 
     if (selected != null && mounted) {
+      final startAt = DateTime(
+        selected.start.year,
+        selected.start.month,
+        selected.start.day,
+      );
+      final endBefore = DateTime(
+        selected.end.year,
+        selected.end.month,
+        selected.end.day,
+      ).add(const Duration(days: 1));
+
+      if (!isValidAnalyticsRange(
+        startAt: startAt,
+        endBefore: endBefore,
+      )) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Rentang analitik maksimal 31 hari. Pilih periode yang lebih pendek.',
+            ),
+          ),
+        );
+        return;
+      }
+
       setState(() {
         _range = selected;
         _historyStream = _streamForRange(selected);
@@ -187,7 +213,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Ringkasan dihitung dari snapshot Firestore dalam rentang tanggal yang dipilih.',
+                'Ringkasan dihitung dari snapshot Firestore. Satu pencarian dibatasi maksimal 31 hari.',
                 style: TextStyle(color: Colors.grey),
               ),
               const SizedBox(height: 18),
@@ -264,7 +290,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Query menggunakan batas waktu Firestore untuk mengambil seluruh snapshot pada periode yang dipilih.',
+                            'Query dibatasi maksimal 31 hari untuk menjaga beban baca Firestore. Seluruh snapshot yang tersedia dalam periode tersebut digunakan.',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ),

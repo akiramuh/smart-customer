@@ -23,6 +23,7 @@ class RealtimeService {
       _firestore.collection('visitor_activity');
 
   static const String _currentDocumentId = 'current_minimarket-main';
+  static const int _chartHistoryLimit = 60;
 
   static DateTime? _readTime(Object? value) {
     if (value is Timestamp) return value.toDate();
@@ -72,18 +73,18 @@ class RealtimeService {
     });
   }
 
-  // Read recent snapshots, excluding the mutable current-state document.
-  // Fetch one extra document because the current document may be among the
-  // newest records and must not consume one of the 24 chart positions.
+  // Read up to 60 recent historical snapshots, excluding the mutable
+  // current-state document. Fetch one extra document because the current
+  // document may be among the newest records.
   Stream<List<CustomerChartPoint>> watchChartPoints() {
     return _collection
         .orderBy('timestamp', descending: true)
-        .limit(25)
+        .limit(_chartHistoryLimit + 1)
         .snapshots()
         .map((snapshot) {
       final docs = snapshot.docs
           .where((doc) => doc.id != _currentDocumentId)
-          .take(24)
+          .take(_chartHistoryLimit)
           .toList()
           .reversed;
 
