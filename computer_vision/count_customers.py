@@ -24,12 +24,16 @@ from typing import Any
 import cv2
 
 try:
+    from .business_time import DEFAULT_BUSINESS_TIMEZONE, business_date_key, validate_business_timezone
+    from .camera_stream import open_capture
     from .daily_counters import roll_daily_counters
     from .gender_counts import normalize_gender_entry_counts
     from .offline_store import OfflineStore
     from .line_counter import VirtualLineCounter
     from .visitor_gender import VisitorGenderClassifier
 except ImportError:  # Supports running this file directly from the repository root.
+    from business_time import DEFAULT_BUSINESS_TIMEZONE, business_date_key, validate_business_timezone
+    from camera_stream import open_capture
     from daily_counters import roll_daily_counters
     from gender_counts import normalize_gender_entry_counts
     from offline_store import OfflineStore
@@ -156,13 +160,27 @@ def parse_args() -> argparse.Namespace:
         help="SQLite path for offline state/outbox (default: computer_vision/data/smart_customer_<camera-id>.sqlite3).",
     )
     parser.add_argument(
+        "--business-timezone",
+        default=os.getenv("SMART_CUSTOMER_TIMEZONE", DEFAULT_BUSINESS_TIMEZONE),
+        help="IANA timezone used for dateKey and daily counter rollover (default: Asia/Jakarta).",
+    )
+    parser.add_argument(
+        "--camera-open-timeout-ms", type=int, default=5000,
+        help="Open timeout for RTSP/HTTP streams in milliseconds (default: 5000).",
+    )
+    parser.add_argument(
+        "--camera-read-timeout-ms", type=int, default=5000,
+        help="Read timeout for RTSP/HTTP streams in milliseconds (default: 5000).",
+    )
+    parser.add_argument(
         "--preview", action="store_true",
         help="Show local debug video with bounding boxes. Disabled by default.",
     )
     return parser.parse_args()
 
-def local_date_key() -> str:
-    return datetime.now().astimezone().date().isoformat()
+def local_date_key(timezone_name: str = DEFAULT_BUSINESS_TIMEZONE) -> str:
+    """Return the active business date, independent of the host computer timezone."""
+    return business_date_key(timezone_name)
 
 
 def create_firestore_client(args: argparse.Namespace):
@@ -208,12 +226,14 @@ class FirestorePublisher:
         max_capacity: int,
         snapshot_seconds: float,
         local_store: OfflineStore,
+        business_timezone: str = DEFAULT_BUSINESS_TIMEZONE,
     ):
         self.db = db
         self.camera_id = camera_id
         self.max_capacity = max_capacity
         self.snapshot_seconds = snapshot_seconds
         self.local_store = local_store
+        self.business_timezone = business_timezone
         self.gender_classifier_enabled = False
         self.male_entries = 0
         self.female_entries = 0
@@ -250,7 +270,7 @@ class FirestorePublisher:
 
     def load_state(self) -> tuple[int, int, int, str]:
         """Restore the newest local/cloud state; local dirty state always wins."""
-        today = local_date_key()
+        today = local_date_key(self.business_timezone)
         local = self.local_store.load_state(self.camera_id)
         remote_data: dict[str, Any] | None = None
         try:
@@ -395,7 +415,7 @@ class FirestorePublisher:
         updated_at_ms = self._next_updated_at_ms()
         self.local_store.save_state(
             self.camera_id,
-            date_key=local_date_key(),
+            date_key=local_date_key(self.business_timezone),
             entries=entries,
             exits=exits,
             current_inside=current_inside,
@@ -539,7 +559,7 @@ class FirestorePublisher:
     ) -> None:
         """Persist locally, queue historical sample, and attempt cloud sync."""
         now_ms = self._next_updated_at_ms()
-        date_key = local_date_key()
+        date_key = local_date_key(self.business_timezone)
         self.local_store.save_state(
             self.camera_id,
             date_key=date_key,
@@ -724,22 +744,6 @@ def send_crowd_alert(current_inside: int, threshold: int, camera_id: str) -> str
     return messaging.send(message)
 
 
-def open_camera(source: int | str):
-    """Open a local device, video file, or RTSP/HTTP camera stream."""
-    # DirectShow tends to be more reliable for local Windows camera devices.
-    if isinstance(source, int) and hasattr(cv2, "CAP_DSHOW") and os.name == "nt":
-        camera = cv2.VideoCapture(source, cv2.CAP_DSHOW)
-        if camera.isOpened():
-            return camera
-        camera.release()
-    camera = cv2.VideoCapture(source)
-    try:
-        camera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-    except (AttributeError, cv2.error):
-        pass
-    return camera
-
-
 def main() -> None:
     args = parse_args()
     if not 0.0 <= args.confidence <= 1.0:
@@ -770,6 +774,12 @@ def main() -> None:
         raise SystemExit("--publish-seconds must be at least 5 to avoid excessive database writes.")
     if args.snapshot_seconds < 30:
         raise SystemExit("--snapshot-seconds must be at least 30 to avoid excessive database writes.")
+    if args.camera_open_timeout_ms < 1 or args.camera_read_timeout_ms < 1:
+        raise SystemExit("Camera open/read timeouts must be at least 1 millisecond.")
+    try:
+        validate_business_timezone(args.business_timezone)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     if not args.camera_id.strip():
         raise SystemExit("--camera-id must not be empty.")
 
@@ -807,7 +817,12 @@ def main() -> None:
     local_store = OfflineStore(local_db_path)
     db = create_firestore_client(args)
     publisher = FirestorePublisher(
-        db, camera_id, args.max_capacity, args.snapshot_seconds, local_store
+        db,
+        camera_id,
+        args.max_capacity,
+        args.snapshot_seconds,
+        local_store,
+        business_timezone=args.business_timezone,
     )
     entries, exits, current_inside, active_date = publisher.load_state()
 
@@ -910,7 +925,7 @@ def main() -> None:
             # Roll daily counters before any camera-state branch. This keeps
             # date rollover correct while the camera is disabled or unavailable.
             active_date, entries, exits, day_changed = roll_daily_counters(
-                active_date, local_date_key(), entries, exits
+                active_date, local_date_key(args.business_timezone), entries, exits
             )
             if day_changed:
                 publisher.reset_daily_gender_counts()
@@ -1005,8 +1020,19 @@ def main() -> None:
             # or unavailable instead of terminating the whole service.
             if camera is None and now - last_camera_attempt >= 3.0:
                 last_camera_attempt = now
-                candidate = open_camera(camera_source)
-                if candidate.isOpened():
+                try:
+                    candidate = open_capture(
+                        cv2,
+                        camera_source,
+                        open_timeout_ms=args.camera_open_timeout_ms,
+                        read_timeout_ms=args.camera_read_timeout_ms,
+                        platform_name=os.name,
+                    )
+                except Exception as exc:  # noqa: BLE001 - unavailable network camera must retry.
+                    candidate = None
+                    print(f"Camera open attempt failed; retrying: {exc}", file=sys.stderr)
+
+                if candidate is not None and candidate.isOpened():
                     camera = candidate
                     camera_online = True
                     line_counter.clear()
@@ -1023,7 +1049,8 @@ def main() -> None:
                     except Exception as exc:  # noqa: BLE001
                         print(f"Firestore publish failed after camera opened: {exc}", file=sys.stderr)
                 else:
-                    candidate.release()
+                    if candidate is not None:
+                        candidate.release()
                     print(
                         f"Camera source ({camera_source_label}) is unavailable; retrying in 3 seconds.",
                         file=sys.stderr,

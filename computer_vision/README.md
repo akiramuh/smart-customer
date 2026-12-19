@@ -41,8 +41,12 @@ garis hitung tidak terlalu jauh ke trotoar agar orang yang hanya melintas di dep
 tidak ikut dihitung.
 
 Sistem mendukung webcam/USB camera, file video, serta RTSP/HTTP stream yang dapat
-dibuka oleh OpenCV. Untuk stream kamera jaringan, simpan URL (termasuk kredensial bila
-ada) di environment variable, bukan di source code atau repository:
+dibuka oleh OpenCV. Untuk stream kamera jaringan, pembukaan dan pembacaan memakai
+FFmpeg dengan timeout agar koneksi yang macet dapat dilepas lalu dicoba kembali.
+Jika OpenCV tidak menyediakan backend FFmpeg atau properti timeout, stream jaringan
+ditolak dengan pesan error; sistem tidak beralih ke pembacaan jaringan tanpa batas waktu.
+Simpan URL (termasuk kredensial bila ada) di environment variable, bukan di source code
+atau repository:
 
 ```powershell
 $env:SMART_CUSTOMER_CAMERA_URL = "rtsp://<user>:<password>@<ip-camera>/<stream-path>"
@@ -76,6 +80,8 @@ dengan statistik kamera produksi. Sesudah koordinat dan arah benar, jalankan tan
 - `--line-deadband-px`: jarak toleransi di sekitar garis untuk mengurangi jitter.
 - `--crossing-confirm-frames`: jumlah frame berturut-turut di sisi seberang sebelum crossing dikonfirmasi.
 - `--source`: indeks perangkat, path video, atau URL stream. Jika dihilangkan, program memakai `SMART_CUSTOMER_CAMERA_URL` atau `--camera`.
+- `--business-timezone`: zona waktu IANA untuk pergantian tanggal bisnis dan `dateKey` (default `Asia/Jakarta`; dapat diatur melalui `SMART_CUSTOMER_TIMEZONE`).
+- `--camera-open-timeout-ms` dan `--camera-read-timeout-ms`: batas waktu pembukaan dan pembacaan RTSP/HTTP (default masing-masing 5000 ms).
 
 ## Estimasi kategori visual pengunjung (opsional)
 
@@ -174,6 +180,26 @@ Lihat seluruh opsi melalui:
 ```powershell
 python .\computer_vision\count_customers.py --help
 ```
+
+## Zona waktu dan keandalan kamera
+
+Tanggal bisnis dan pergantian penghitung harian menggunakan `Asia/Jakarta` secara
+default, bukan zona waktu komputer. Bila lokasi toko berbeda zona waktu, atur
+`--business-timezone` atau environment variable `SMART_CUSTOMER_TIMEZONE` dengan
+nama zona waktu IANA, misalnya `Asia/Makassar`. Dependency `tzdata` disediakan agar
+database zona waktu tersedia juga pada Windows.
+
+Contoh pengaturan:
+```powershell
+$env:SMART_CUSTOMER_TIMEZONE = "Asia/Jakarta"
+python .\computer_vision\count_customers.py --camera-open-timeout-ms 5000 --camera-read-timeout-ms 5000
+```
+
+Jika kamera offline atau heartbeat berhenti, dashboard tetap menampilkan angka
+occupancy terakhir untuk referensi, tetapi secara eksplisit menandainya sebagai
+catatan terakhir—bukan jumlah pengunjung yang terverifikasi saat ini. Selama kamera
+tidak mendeteksi, pengunjung yang masuk/keluar tidak dapat dihitung dan occupancy
+perlu direkonsiliasi ketika layanan kembali aktif.
 
 ## Ketika internet terputus (offline-first)
 

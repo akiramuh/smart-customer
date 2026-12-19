@@ -694,7 +694,9 @@ class _CameraMonitoringCard extends StatelessWidget {
                     label: 'Status aktual',
                     value: active
                         ? 'Kamera dan proses deteksi aktif'
-                        : 'Tidak ada heartbeat kamera terbaru',
+                        : (dataIsStale
+                            ? 'Heartbeat kamera tidak diperbarui'
+                            : 'Kamera / deteksi sedang tidak aktif'),
                   ),
                   _CameraInfoItem(
                     label: 'Perintah terakhir',
@@ -812,10 +814,10 @@ class _VisitorOverviewCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'PENGUNJUNG SAAT INI',
-                  style: TextStyle(
+                  live ? 'PENGUNJUNG SAAT INI' : 'OCCUPANCY TERAKHIR TERCATAT',
+                  style: const TextStyle(
                     color: Colors.white70,
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
@@ -876,6 +878,17 @@ class _VisitorOverviewCard extends StatelessWidget {
               ),
             ],
           ),
+          if (!live) ...[
+            const SizedBox(height: 10),
+            const Text(
+              'Kamera tidak aktif. Angka ini adalah catatan terakhir saat deteksi berjalan; jumlah sebenarnya mungkin sudah berubah.',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                height: 1.4,
+              ),
+            ),
+          ],
           const SizedBox(height: 17),
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
@@ -926,7 +939,9 @@ class _VisitorOverviewCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'Kondisi toko: $densityStatus',
+                  live
+                      ? 'Kondisi toko: $densityStatus'
+                      : 'Kondisi terakhir tercatat: $densityStatus',
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 12,
