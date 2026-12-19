@@ -15,6 +15,11 @@ type CallableData = Record<string, unknown>;
 
 /**
  * Reads and normalizes an optional or required string from callable data.
+ *
+ * @param {CallableData} data Callable request fields.
+ * @param {string} key Field name to read.
+ * @param {boolean} required Whether an empty or missing value is rejected.
+ * @return {string|undefined} The trimmed string, or undefined when optional.
  */
 function readString(
   data: CallableData,
@@ -38,7 +43,12 @@ function readString(
   return normalized.length > 0 ? normalized : undefined;
 }
 
-/** Validates a requested account role against the supported role set. */
+/**
+ * Validates a requested account role against the supported role set.
+ *
+ * @param {unknown} value Requested role value.
+ * @return {string} A validated role name.
+ */
 function readRole(value: unknown): string {
   if (typeof value !== "string" || !ALLOWED_ROLES.has(value)) {
     throw new HttpsError(
@@ -49,7 +59,11 @@ function readRole(value: unknown): string {
   return value;
 }
 
-/** Ensures the caller has an active administrator role. */
+/**
+ * Ensures the caller has an active administrator role.
+ *
+ * @param {string} uid Firebase Auth UID of the caller.
+ */
 async function requireAdmin(uid: string): Promise<void> {
   const [snapshot, authUser] = await Promise.all([
     getFirestore().collection("users").doc(uid).get(),
@@ -65,6 +79,13 @@ async function requireAdmin(uid: string): Promise<void> {
 
 /**
  * Writes an immutable activity entry for a completed administrator action.
+ *
+ * @param {string} uid Firebase Auth UID of the actor.
+ * @param {string|undefined} email Email address of the actor.
+ * @param {string} action Stable action identifier.
+ * @param {string} description Human-readable action description.
+ * @param {Record<string, unknown>} metadata Structured action context.
+ * @return {Promise<void>} Resolves after Firestore accepts the log entry.
  */
 async function audit(
   uid: string,
@@ -86,6 +107,13 @@ async function audit(
 
 /**
  * Writes audit information without undoing an already-completed account action.
+ *
+ * @param {string} uid Firebase Auth UID of the actor.
+ * @param {string|undefined} email Email address of the actor.
+ * @param {string} action Stable action identifier.
+ * @param {string} description Human-readable action description.
+ * @param {Record<string, unknown>} metadata Structured action context.
+ * @return {Promise<void>} Resolves after logging or recording the failure.
  */
 async function auditSafely(
   uid: string,
@@ -105,6 +133,9 @@ async function auditSafely(
 
 /**
  * Prevents removing or disabling the last active administrator account.
+ *
+ * @param {ReturnType<typeof getFirestore>} db Firestore instance.
+ * @param {string} targetUid UID of the account being changed.
  */
 async function requireAnotherAdmin(
   db: ReturnType<typeof getFirestore>,
@@ -129,7 +160,13 @@ async function requireAnotherAdmin(
   }
 }
 
-/** Builds the safe account fields returned by the user-management endpoint. */
+/**
+ * Builds the safe account fields returned by the user-management endpoint.
+ *
+ * @param {UserRecord} user Firebase Auth user record.
+ * @param {Record<string, unknown>|undefined} roleData User role document data.
+ * @return {object} A sanitized user payload for the administrator client.
+ */
 function userPayload(
   user: UserRecord,
   roleData: Record<string, unknown> | undefined,
@@ -273,8 +310,7 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     }, {merge: true});
     await auditSafely(actorUid, request.auth.token.email,
       data.disabled ? "user.disabled" : "user.enabled",
-      data.disabled
-        ? "Akun pengguna dinonaktifkan."
+      data.disabled ? "Akun pengguna dinonaktifkan."
         : "Akun pengguna diaktifkan kembali.",
       {targetUid});
     return {success: true};
