@@ -13,36 +13,79 @@ const ALLOWED_ROLES = new Set(["admin", "operator", "viewer"]);
 
 type CallableData = Record<string, unknown>;
 
-function readString(data: CallableData, key: string, required = false): string | undefined {
+/**
+ * Read a trimmed string from callable data.
+ * @param data Callable request payload.
+ * @param key Property name to read.
+ * @param required Whether an empty or missing value should be rejected.
+ * @return The trimmed value, or undefined when it is optional and absent.
+ */
+function readString(
+  data: CallableData,
+  key: string,
+  required = false,
+): string | undefined {
   const value = data[key];
   if (typeof value !== "string") {
-    if (required) throw new HttpsError("invalid-argument", key + " wajib diisi.");
+    if (required) {
+      throw new HttpsError(
+        "invalid-argument",
+        key + " wajib diisi.",
+      );
+    }
     return undefined;
   }
+
   const normalized = value.trim();
   if (required && normalized.length === 0) {
-    throw new HttpsError("invalid-argument", key + " wajib diisi.");
+    throw new HttpsError(
+      "invalid-argument",
+      key + " wajib diisi.",
+    );
   }
   return normalized.length > 0 ? normalized : undefined;
 }
 
+/**
+ * Validate a role supplied by an administrator.
+ * @param value Untrusted role value from the callable payload.
+ * @return One of the supported application roles.
+ */
 function readRole(value: unknown): string {
   if (typeof value !== "string" || !ALLOWED_ROLES.has(value)) {
-    throw new HttpsError("invalid-argument", "Role harus admin, operator, atau viewer.");
+    throw new HttpsError(
+      "invalid-argument",
+      "Role harus admin, operator, atau viewer.",
+    );
   }
   return value;
 }
 
+/**
+ * Ensure the caller is an active administrator.
+ * @param uid Firebase Authentication UID for the caller.
+ */
 async function requireAdmin(uid: string): Promise<void> {
   const [snapshot, authUser] = await Promise.all([
     getFirestore().collection("users").doc(uid).get(),
     getAuth().getUser(uid),
   ]);
   if (snapshot.data()?.role !== "admin" || authUser.disabled) {
-    throw new HttpsError("permission-denied", "Hanya administrator aktif yang dapat mengelola pengguna.");
+    throw new HttpsError(
+      "permission-denied",
+      "Hanya administrator aktif yang dapat mengelola pengguna.",
+    );
   }
 }
 
+/**
+ * Append a trusted administrative activity record.
+ * @param uid UID of the administrator who performed the action.
+ * @param email Email address of the acting administrator, if available.
+ * @param action Stable action identifier.
+ * @param description Human-readable activity description.
+ * @param metadata Additional non-secret information about the action.
+ */
 async function audit(
   uid: string,
   email: string | undefined,
@@ -61,6 +104,14 @@ async function audit(
   });
 }
 
+/**
+ * Record an audit event without rolling back a completed account change.
+ * @param uid UID of the administrator who performed the action.
+ * @param email Email address of the acting administrator, if available.
+ * @param action Stable action identifier.
+ * @param description Human-readable activity description.
+ * @param metadata Additional non-secret information about the action.
+ */
 async function auditSafely(
   uid: string,
   email: string | undefined,
@@ -77,6 +128,11 @@ async function auditSafely(
   }
 }
 
+/**
+ * Prevent removing the final active administrator account.
+ * @param db Firestore instance used for role lookups.
+ * @param targetUid UID of the user being changed or removed.
+ */
 async function requireAnotherAdmin(
   db: ReturnType<typeof getFirestore>,
   targetUid: string,
@@ -84,25 +140,38 @@ async function requireAnotherAdmin(
   const target = await db.collection("users").doc(targetUid).get();
   if (target.data()?.role !== "admin") return;
 
-  const admins = await db.collection("users").where("role", "==", "admin").get();
+  const admins = await db.collection("users")
+    .where("role", "==", "admin")
+    .get();
   const otherActiveAdmins = admins.docs.filter((document) =>
     document.id !== targetUid && document.data().disabled !== true,
   );
   if (otherActiveAdmins.length === 0) {
     throw new HttpsError(
       "failed-precondition",
-      "Aksi ditolak karena sistem harus memiliki setidaknya satu akun admin aktif.",
+      "Aksi ditolak karena sistem harus memiliki setidaknya satu "
+        + "akun admin aktif.",
     );
   }
 }
 
-function userPayload(user: UserRecord, roleData: Record<string, unknown> | undefined) {
+/**
+ * Build the safe user representation returned to the admin client.
+ * @param user Firebase Authentication user record.
+ * @param roleData Application role document, if one exists.
+ * @return User fields that are safe to expose to an administrator.
+ */
+function userPayload(
+  user: UserRecord,
+  roleData: Record<string, unknown> | undefined,
+) {
   return {
     uid: user.uid,
     email: user.email ?? "",
     displayName: user.displayName ?? "",
     disabled: user.disabled,
-    role: typeof roleData?.role === "string" ? roleData.role : "belum_diatur",
+    role: typeof roleData?.role === "string" ?
+      roleData.role : "belum_diatur",
     lastSignInTime: user.metadata.lastSignInTime ?? null,
     creationTime: user.metadata.creationTime ?? null,
   };
@@ -142,13 +211,21 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     const email = readString(data, "email", true)!;
     const passwordValue = data.password;
     if (typeof passwordValue !== "string" || passwordValue.length < 8) {
-      throw new HttpsError("invalid-argument", "Password minimal 8 karakter.");
+      throw new HttpsError(
+        "invalid-argument",
+        "Password minimal 8 karakter.",
+      );
     }
     const password = passwordValue;
     const displayName = readString(data, "displayName") ?? "";
     const role = readRole(data.role);
 
-    const user = await auth.createUser({email, password, displayName, disabled: false});
+    const user = await auth.createUser({
+      email,
+      password,
+      displayName,
+      disabled: false,
+    });
     try {
       await db.collection("users").doc(user.uid).set({
         email,
@@ -164,14 +241,22 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
       throw error;
     }
 
-    await auditSafely(actorUid, request.auth.token.email, "user.created",
-      "Akun pengguna baru dibuat.", {targetUid: user.uid, email, role});
+    await auditSafely(
+      actorUid,
+      request.auth.token.email,
+      "user.created",
+      "Akun pengguna baru dibuat.",
+      {targetUid: user.uid, email, role},
+    );
     return {success: true, uid: user.uid};
   }
 
   const targetUid = readString(data, "uid", true)!;
   if (targetUid === actorUid && ["delete", "setDisabled"].includes(action)) {
-    throw new HttpsError("failed-precondition", "Administrator tidak dapat menonaktifkan atau menghapus akunnya sendiri.");
+    throw new HttpsError(
+      "failed-precondition",
+      "Administrator tidak dapat menonaktifkan atau menghapus akunnya sendiri.",
+    );
   }
 
   const targetRef = db.collection("users").doc(targetUid);
@@ -182,12 +267,19 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     const displayName = readString(data, "displayName");
     const role = data.role === undefined ? undefined : readRole(data.role);
     if (targetUid === actorUid && role !== undefined && role !== "admin") {
-      throw new HttpsError("failed-precondition", "Role admin pada akun yang sedang digunakan tidak dapat diturunkan dari sesi ini.");
+      throw new HttpsError(
+        "failed-precondition",
+        "Role admin pada akun yang sedang digunakan tidak dapat "
+          + "diturunkan dari sesi ini.",
+      );
     }
     if (email !== undefined) patch.email = email;
     if (displayName !== undefined) patch.displayName = displayName;
     if (Object.keys(patch).length === 0 && role === undefined) {
-      throw new HttpsError("invalid-argument", "Tidak ada perubahan pengguna.");
+      throw new HttpsError(
+        "invalid-argument",
+        "Tidak ada perubahan pengguna.",
+      );
     }
     if (role !== undefined && role !== "admin") {
       await requireAnotherAdmin(db, targetUid);
@@ -201,14 +293,22 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     };
     if (role !== undefined) updates.role = role;
     await targetRef.set(updates, {merge: true});
-    await auditSafely(actorUid, request.auth.token.email, "user.updated",
-      "Data atau role pengguna diperbarui.", {targetUid, role: role ?? null});
+    await auditSafely(
+      actorUid,
+      request.auth.token.email,
+      "user.updated",
+      "Data atau role pengguna diperbarui.",
+      {targetUid, role: role ?? null},
+    );
     return {success: true};
   }
 
   if (action === "setDisabled") {
     if (typeof data.disabled !== "boolean") {
-      throw new HttpsError("invalid-argument", "Status disabled harus boolean.");
+      throw new HttpsError(
+        "invalid-argument",
+        "Status disabled harus boolean.",
+      );
     }
     if (data.disabled) {
       await requireAnotherAdmin(db, targetUid);
@@ -218,10 +318,15 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
       disabled: data.disabled,
       updatedAt: FieldValue.serverTimestamp(),
     }, {merge: true});
-    await auditSafely(actorUid, request.auth.token.email,
+    await auditSafely(
+      actorUid,
+      request.auth.token.email,
       data.disabled ? "user.disabled" : "user.enabled",
-      data.disabled ? "Akun pengguna dinonaktifkan." : "Akun pengguna diaktifkan kembali.",
-      {targetUid});
+      data.disabled ?
+        "Akun pengguna dinonaktifkan." :
+        "Akun pengguna diaktifkan kembali.",
+      {targetUid},
+    );
     return {success: true};
   }
 
@@ -229,10 +334,18 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     await requireAnotherAdmin(db, targetUid);
     await auth.deleteUser(targetUid);
     await targetRef.delete();
-    await auditSafely(actorUid, request.auth.token.email, "user.deleted",
-      "Akun pengguna dihapus.", {targetUid});
+    await auditSafely(
+      actorUid,
+      request.auth.token.email,
+      "user.deleted",
+      "Akun pengguna dihapus.",
+      {targetUid},
+    );
     return {success: true};
   }
 
-  throw new HttpsError("invalid-argument", "Aksi pengelolaan pengguna tidak dikenal.");
+  throw new HttpsError(
+    "invalid-argument",
+    "Aksi pengelolaan pengguna tidak dikenal.",
+  );
 });
