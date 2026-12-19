@@ -789,6 +789,8 @@ class _VisitorOverviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final statusText = live ? 'LIVE' : (stale ? 'DATA TERTUNDA' : 'OFFLINE');
+    final visitorHeading = live ? 'PENGUNJUNG SAAT INI' : 'PEMBACAAN TERAKHIR';
+    final densityHeading = live ? 'Kondisi toko' : 'Kondisi terakhir tercatat';
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -812,10 +814,10 @@ class _VisitorOverviewCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'PENGUNJUNG SAAT INI',
-                  style: TextStyle(
+                  visitorHeading,
+                  style: const TextStyle(
                     color: Colors.white70,
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
@@ -855,6 +857,38 @@ class _VisitorOverviewCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 13),
+          if (!live) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    color: Colors.white,
+                    size: 17,
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Kamera atau koneksi data belum aktif. Angka ini adalah pembacaan terakhir yang diterima, bukan hitungan real-time. Jumlah sebenarnya mungkin sudah berubah.',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 13),
+          ],
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -893,7 +927,9 @@ class _VisitorOverviewCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Kapasitas $currentVisitors dari $maxCapacity orang',
+                  live
+                      ? 'Kapasitas $currentVisitors dari $maxCapacity orang'
+                      : 'Pembacaan terakhir: $currentVisitors dari $maxCapacity orang',
                   style: const TextStyle(
                     color: Colors.white70,
                     fontSize: 11,
@@ -926,7 +962,7 @@ class _VisitorOverviewCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'Kondisi toko: $densityStatus',
+                  '$densityHeading: $densityStatus',
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 12,
