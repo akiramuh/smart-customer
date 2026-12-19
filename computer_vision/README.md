@@ -175,6 +175,14 @@ Lihat seluruh opsi melalui:
 python .\computer_vision\count_customers.py --help
 ```
 
+## Zona waktu operasional
+
+Seluruh dateKey dan reset akumulasi harian Computer Vision menggunakan zona waktu
+bisnis **Asia/Jakarta (WIB, UTC+7)**, terlepas dari zona waktu komputer yang menjalankan
+Python. Timestamp penyimpanan tetap menggunakan waktu absolut/UTC Firestore. Jika
+database zona waktu IANA tidak tersedia pada Windows, modul tanggal menggunakan
+fallback tetap UTC+7 untuk Asia/Jakarta.
+
 ## Ketika internet terputus (offline-first)
 
 Program menyimpan state penghitung dan antrean snapshot historis ke SQLite lokal sebelum mencoba sinkronisasi ke Firestore.

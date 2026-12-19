@@ -24,12 +24,14 @@ from typing import Any
 import cv2
 
 try:
+    from .business_time import business_date_key
     from .daily_counters import roll_daily_counters
     from .gender_counts import normalize_gender_entry_counts
     from .offline_store import OfflineStore
     from .line_counter import VirtualLineCounter
     from .visitor_gender import VisitorGenderClassifier
 except ImportError:  # Supports running this file directly from the repository root.
+    from business_time import business_date_key
     from daily_counters import roll_daily_counters
     from gender_counts import normalize_gender_entry_counts
     from offline_store import OfflineStore
@@ -162,7 +164,8 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 def local_date_key() -> str:
-    return datetime.now().astimezone().date().isoformat()
+    """Return the current business date in Asia/Jakarta, independent of host TZ."""
+    return business_date_key()
 
 
 def create_firestore_client(args: argparse.Namespace):
