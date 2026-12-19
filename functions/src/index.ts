@@ -15,10 +15,10 @@ type CallableData = Record<string, unknown>;
 
 /**
  * Read a trimmed string from callable data.
- * @param data Callable request payload.
- * @param key Property name to read.
- * @param required Whether an empty or missing value should be rejected.
- * @return The trimmed value, or undefined when it is optional and absent.
+ * @param {CallableData} data Callable request payload.
+ * @param {string} key Property name to read.
+ * @param {boolean} required Whether an empty or missing value should be rejected.
+ * @return {string|undefined} Trimmed value, or undefined when optional and absent.
  */
 function readString(
   data: CallableData,
@@ -48,8 +48,8 @@ function readString(
 
 /**
  * Validate a role supplied by an administrator.
- * @param value Untrusted role value from the callable payload.
- * @return One of the supported application roles.
+ * @param {unknown} value Untrusted role value from the callable payload.
+ * @return {string} One of the supported application roles.
  */
 function readRole(value: unknown): string {
   if (typeof value !== "string" || !ALLOWED_ROLES.has(value)) {
@@ -63,7 +63,8 @@ function readRole(value: unknown): string {
 
 /**
  * Ensure the caller is an active administrator.
- * @param uid Firebase Authentication UID for the caller.
+ * @param {string} uid Firebase Authentication UID for the caller.
+ * @return {Promise<void>} Resolves when the administrator is verified.
  */
 async function requireAdmin(uid: string): Promise<void> {
   const [snapshot, authUser] = await Promise.all([
@@ -80,11 +81,12 @@ async function requireAdmin(uid: string): Promise<void> {
 
 /**
  * Append a trusted administrative activity record.
- * @param uid UID of the administrator who performed the action.
- * @param email Email address of the acting administrator, if available.
- * @param action Stable action identifier.
- * @param description Human-readable activity description.
- * @param metadata Additional non-secret information about the action.
+ * @param {string} uid UID of the administrator who performed the action.
+ * @param {string|undefined} email Acting administrator email, if available.
+ * @param {string} action Stable action identifier.
+ * @param {string} description Human-readable activity description.
+ * @param {Record<string, unknown>} metadata Additional non-secret information.
+ * @return {Promise<void>} Resolves after the activity record is written.
  */
 async function audit(
   uid: string,
@@ -106,11 +108,12 @@ async function audit(
 
 /**
  * Record an audit event without rolling back a completed account change.
- * @param uid UID of the administrator who performed the action.
- * @param email Email address of the acting administrator, if available.
- * @param action Stable action identifier.
- * @param description Human-readable activity description.
- * @param metadata Additional non-secret information about the action.
+ * @param {string} uid UID of the administrator who performed the action.
+ * @param {string|undefined} email Acting administrator email, if available.
+ * @param {string} action Stable action identifier.
+ * @param {string} description Human-readable activity description.
+ * @param {Record<string, unknown>} metadata Additional non-secret information.
+ * @return {Promise<void>} Resolves even if the audit event cannot be written.
  */
 async function auditSafely(
   uid: string,
@@ -130,8 +133,9 @@ async function auditSafely(
 
 /**
  * Prevent removing the final active administrator account.
- * @param db Firestore instance used for role lookups.
- * @param targetUid UID of the user being changed or removed.
+ * @param {ReturnType<typeof getFirestore>} db Firestore instance for role lookups.
+ * @param {string} targetUid UID of the user being changed or removed.
+ * @return {Promise<void>} Resolves when another active admin exists.
  */
 async function requireAnotherAdmin(
   db: ReturnType<typeof getFirestore>,
@@ -149,17 +153,17 @@ async function requireAnotherAdmin(
   if (otherActiveAdmins.length === 0) {
     throw new HttpsError(
       "failed-precondition",
-      "Aksi ditolak karena sistem harus memiliki setidaknya satu "
-        + "akun admin aktif.",
+      "Aksi ditolak karena sistem harus memiliki setidaknya satu " +
+        "akun admin aktif.",
     );
   }
 }
 
 /**
  * Build the safe user representation returned to the admin client.
- * @param user Firebase Authentication user record.
- * @param roleData Application role document, if one exists.
- * @return User fields that are safe to expose to an administrator.
+ * @param {UserRecord} user Firebase Authentication user record.
+ * @param {Record<string, unknown>|undefined} roleData Application role data.
+ * @return {Object} User fields that are safe to expose to an administrator.
  */
 function userPayload(
   user: UserRecord,
@@ -269,8 +273,8 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
     if (targetUid === actorUid && role !== undefined && role !== "admin") {
       throw new HttpsError(
         "failed-precondition",
-        "Role admin pada akun yang sedang digunakan tidak dapat "
-          + "diturunkan dari sesi ini.",
+        "Role admin pada akun yang sedang digunakan tidak dapat " +
+          "diturunkan dari sesi ini.",
       );
     }
     if (email !== undefined) patch.email = email;
