@@ -375,4 +375,6 @@ Build web lokal menghasilkan file di `build/web`; perintah ini belum memublikasi
 
 Fitur ekspor CSV, log aktivitas, monitoring kamera, dan kontrol peringatan tersedia di source code. Pada paket Spark, manajemen akun dilakukan melalui Firebase Console dan Cloud Functions tidak di-deploy. **Fitur belum dapat dianggap aktif di Firebase sebelum Firestore Rules di-deploy, dependency Flutter dipasang, serta skrip Python lokal diperbarui.** Build dan uji lapangan pemutusan/pemulihan jaringan tetap perlu dijalankan pada mesin pengembang.
 
+Folder `functions/` sudah terdaftar sebagai codebase Firebase Functions dan diperiksa melalui CI (TypeScript build + ESLint). Fungsi `manageUsers` tetap perlu di-deploy secara terpisah. Deployment Cloud Functions memerlukan project Firebase pada paket Blaze; penambahan konfigurasi dan CI tidak otomatis men-deploy atau mengubah paket billing.
+
 Status CI terbaru dapat diperiksa pada tab [GitHub Actions](https://github.com/akiramuh/smart-customer/actions). CI mencakup analisis dan widget test Flutter, tetapi tidak menggantikan build web lokal, deploy Firestore Rules, uji akses role, uji koneksi terputus/pemulihan, maupun validasi akurasi dan kalibrasi kamera.
