@@ -881,7 +881,7 @@ class _VisitorOverviewCard extends StatelessWidget {
           if (!live) ...[
             const SizedBox(height: 10),
             const Text(
-              'Kamera tidak aktif. Angka ini adalah catatan terakhir saat deteksi berjalan; jumlah sebenarnya mungkin sudah berubah.',
+              'Data kamera tidak sedang diperbarui. Angka ini adalah catatan terakhir saat deteksi berjalan; jumlah sebenarnya mungkin sudah berubah.',
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 11,

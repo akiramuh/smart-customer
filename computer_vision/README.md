@@ -221,6 +221,8 @@ Uji penyimpanan lokal dari root repository:
 python -m unittest discover -s computer_vision/tests -v
 ```
 
+Pengujian tambahan untuk zona waktu bisnis dan timeout kamera jaringan juga dijalankan melalui unit test Python. Pastikan menjalankan `pip install -r computer_vision/requirements.txt` setelah pembaruan dependency agar `tzdata` tersedia pada Windows.
+
 File database, WAL, dan SHM tidak boleh di-commit. Jangan meletakkan database di folder yang disinkronkan ke repository publik.
 
 ## Catatan
