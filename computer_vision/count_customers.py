@@ -19,12 +19,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
+from urllib.parse import urlsplit
 from typing import Any
 
 import cv2
 
 try:
     from .business_time import business_date_key
+    from .camera_source import is_network_stream_source
     from .daily_counters import roll_daily_counters
     from .gender_counts import normalize_gender_entry_counts
     from .offline_store import OfflineStore
@@ -32,6 +34,7 @@ try:
     from .visitor_gender import VisitorGenderClassifier
 except ImportError:  # Supports running this file directly from the repository root.
     from business_time import business_date_key
+    from camera_source import is_network_stream_source
     from daily_counters import roll_daily_counters
     from gender_counts import normalize_gender_entry_counts
     from offline_store import OfflineStore
@@ -728,14 +731,37 @@ def send_crowd_alert(current_inside: int, threshold: int, camera_id: str) -> str
 
 
 def open_camera(source: int | str):
-    """Open a local device, video file, or RTSP/HTTP camera stream."""
+    """Open a local device, video file, or network camera with timeouts."""
     # DirectShow tends to be more reliable for local Windows camera devices.
     if isinstance(source, int) and hasattr(cv2, "CAP_DSHOW") and os.name == "nt":
         camera = cv2.VideoCapture(source, cv2.CAP_DSHOW)
         if camera.isOpened():
             return camera
         camera.release()
-    camera = cv2.VideoCapture(source)
+
+    if is_network_stream_source(source):
+        # Open/read timeout properties are supported by OpenCV's FFmpeg backend.
+        # Do not fall back to an unbounded read if timeout setup fails.
+        timeout_parameters = [
+            cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000,
+            cv2.CAP_PROP_READ_TIMEOUT_MSEC, 3000,
+        ]
+        try:
+            camera = cv2.VideoCapture(
+                source,
+                cv2.CAP_FFMPEG,
+                timeout_parameters,
+            )
+        except (cv2.error, TypeError) as exc:
+            print(
+                "Could not open network camera with bounded FFmpeg timeouts: "
+                f"{exc}",
+                file=sys.stderr,
+            )
+            return cv2.VideoCapture()
+    else:
+        camera = cv2.VideoCapture(source)
+
     try:
         camera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     except (AttributeError, cv2.error):

@@ -41,7 +41,10 @@ garis hitung tidak terlalu jauh ke trotoar agar orang yang hanya melintas di dep
 tidak ikut dihitung.
 
 Sistem mendukung webcam/USB camera, file video, serta RTSP/HTTP stream yang dapat
-dibuka oleh OpenCV. Untuk stream kamera jaringan, simpan URL (termasuk kredensial bila
+dibuka oleh OpenCV. Untuk stream jaringan, backend FFmpeg OpenCV diberi timeout
+pembukaan 5 detik dan pembacaan frame 3 detik. Jika pembacaan timeout, kamera
+dilepas dan program mencoba menyambungkan ulang. Dukungan timeout bergantung pada
+backend FFmpeg yang tersedia di build OpenCV. Simpan URL (termasuk kredensial bila
 ada) di environment variable, bukan di source code atau repository:
 
 ```powershell
