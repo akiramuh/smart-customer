@@ -14,6 +14,15 @@ Future<void> main() async {
 
   await AppThemeController.instance.load();
 
+  // Firebase is currently configured only for Android and Web.
+  // Show a clear message on targets that still need Firebase app registration.
+  final firebasePlatformConfigured = kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.android;
+  if (!firebasePlatformConfigured) {
+    runApp(const _UnsupportedFirebasePlatformApp());
+    return;
+  }
+
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
@@ -104,6 +113,46 @@ class SmartCustomerApp extends StatelessWidget {
           initialRoute: '/',
         );
       },
+    );
+  }
+}
+
+
+class _UnsupportedFirebasePlatformApp extends StatelessWidget {
+  const _UnsupportedFirebasePlatformApp();
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'Smart Customer',
+      home: Scaffold(
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.phonelink_erase_outlined, size: 48),
+                  const SizedBox(height: 18),
+                  Text(
+                    'Platform belum dikonfigurasi',
+                    style: Theme.of(context).textTheme.titleLarge,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Firebase Smart Customer saat ini dikonfigurasi untuk Android dan Web. Untuk menjalankan aplikasi di iOS atau desktop, daftarkan aplikasi Firebase pada platform tersebut melalui FlutterFire CLI dan lengkapi konfigurasi native-nya.',
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

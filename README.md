@@ -2,7 +2,7 @@
 
 Smart Customer adalah prototipe sistem pemantauan pengunjung minimarket. Aplikasi Flutter menampilkan statistik dari Cloud Firestore, sedangkan program Python menggunakan YOLO dan OpenCV untuk mendeteksi orang, memperkirakan jumlah pengunjung yang masuk/keluar, serta mengirimkan data agregat ke Firestore.
 
-> **Status proyek:** fitur inti, ekspor CSV, log aktivitas, monitoring kamera, dan pengaturan peringatan sudah ada di branch `main`. Proyek saat ini ditargetkan untuk Firebase **Spark**. Pengelolaan akun dilakukan melalui Firebase Console; aplikasi tidak memakai Cloud Functions untuk fitur tersebut. Perubahan terbaru tetap harus diuji pada lingkungan lokal dan Firestore Rules harus di-deploy sebelum digunakan. Uji keamanan menyeluruh, validasi akurasi penghitungan, dan uji lapangan untuk pemutusan/pemulihan jaringan tetap diperlukan.
+> **Status proyek:** fitur inti, ekspor CSV, log aktivitas, monitoring kamera, dan pengaturan peringatan sudah ada di branch `main`. Client Flutter kini memiliki halaman admin untuk memanggil Cloud Function `manageUsers`, tetapi fungsi tersebut belum di-deploy. Proyek Firebase masih menggunakan paket **Spark**; sampai deployment Cloud Functions tersedia, pengelolaan akun tetap dilakukan melalui Firebase Console. Firestore Rules juga harus di-deploy sebelum dipakai. Validasi akurasi kamera dan uji lapangan tetap diperlukan.
 
 ## Fitur
 
@@ -71,7 +71,7 @@ smart_customer_flutter/
 │   ├── services/
 │   ├── utils/
 │   └── main.dart
-├── functions/               # kode opsional untuk rencana Blaze; tidak dipakai pada Spark
+├── functions/               # backend callable; deployment memerlukan paket Blaze
 │   └── src/index.ts
 ├── test/
 ├── firebase.json
@@ -79,6 +79,19 @@ smart_customer_flutter/
 ├── pubspec.yaml
 └── README.md
 ```
+
+## Platform yang dikonfigurasi
+
+Repository saat ini memiliki konfigurasi Firebase untuk **Android dan Web**.
+Target iOS, macOS, Windows, dan Linux belum didaftarkan pada proyek Firebase.
+Aplikasi menampilkan pesan konfigurasi jika dijalankan pada target tersebut,
+alih-alih mencoba memakai FirebaseOptions yang tidak tersedia.
+
+Untuk menambahkan platform, daftarkan aplikasi yang sesuai pada Firebase project,
+jalankan `flutterfire configure`, pastikan konfigurasi native (misalnya
+`GoogleService-Info.plist` untuk iOS) tersedia, lalu uji Firebase Authentication,
+Firestore, dan Messaging pada perangkat target. Jangan menebak App ID, bundle ID,
+atau API key dari platform lain.
 
 ## Prasyarat
 
