@@ -270,7 +270,7 @@ class FirestorePublisher:
                 print("Restored newer SQLite state; Firestore will be updated.")
             else:
                 remote_entries = max(0, self._to_int(remote_data.get("totalMasuk")))
-                has_gender_counts = any(
+                has_gender_counts = all(
                     key in remote_data
                     for key in (
                         "totalMasukLakiLaki",
@@ -433,7 +433,7 @@ class FirestorePublisher:
                     "maxCapacity": max(1, int(local_state["max_capacity"])),
                     "sensorOnline": bool(local_state["sensor_online"]),
                     "updatedBy": "yolo-python",
-                    "schemaVersion": 1,
+                    "schemaVersion": 2,
                     "updatedAtMillis": updated_at_ms,
                     "timestamp": firestore.SERVER_TIMESTAMP,
                 }
@@ -560,7 +560,7 @@ class FirestorePublisher:
                 "maxCapacity": max(1, int(self.max_capacity)),
                 "sensorOnline": bool(sensor_online),
                 "updatedBy": "yolo-python",
-                "schemaVersion": 1,
+                "schemaVersion": 2,
                 "updatedAtMillis": now_ms,
                 "timestamp": firestore.SERVER_TIMESTAMP,
             }

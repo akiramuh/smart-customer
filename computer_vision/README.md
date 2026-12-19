@@ -84,6 +84,40 @@ kategori visual pria/perempuan memakai model klasifikasi gambar Ultralytics terp
 yang harus dilatih dan dievaluasi menggunakan data yang sesuai dengan sudut kamera
 eksternal toko. Bobot model tidak disertakan dalam repository.
 
+Siapkan dataset lokal (jangan commit isinya) dengan struktur:
+
+```text
+computer_vision/datasets/visitor_gender/
+  train/
+    male/
+    female/
+  val/
+    male/
+    female/
+  test/             # opsional, khusus evaluasi akhir
+    male/
+    female/
+```
+
+Untuk melatih dari bobot klasifikasi ringan:
+
+```powershell
+python .\computer_vision\train_visitor_gender.py `
+  --data .\computer_vision\datasets\visitor_gender `
+  --model yolo26n-cls.pt `
+  --epochs 80 `
+  --imgsz 224 `
+  --batch 32
+```
+
+Setelah evaluasi, gunakan file `runs/classify/visitor-gender/weights/best.pt` melalui `--gender-model`.
+Pisahkan data train/val/test berdasarkan orang dan sesi rekaman, bukan frame acak dari video
+yang sama, agar gambar hampir identik tidak bocor antara train dan test. Pastikan label
+kategori berasal dari sumber yang dapat dipertanggungjawabkan dan peserta mengetahui
+tujuan pengumpulan gambar. Variasikan jarak, pencahayaan, sudut, pakaian, dan kondisi
+pengunjung; laporkan confusion matrix serta precision/recall setiap kelas, bukan hanya
+akurasi keseluruhan.
+
 Model klasifikasi wajib memiliki dua nama kelas yang dapat dipetakan ke:
 - `male` / `man` / `laki-laki` / `pria`
 - `female` / `woman` / `perempuan` / `wanita`
