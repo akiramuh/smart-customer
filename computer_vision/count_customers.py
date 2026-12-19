@@ -24,10 +24,12 @@ from typing import Any
 import cv2
 
 try:
+    from .daily_counters import roll_daily_counters
     from .offline_store import OfflineStore
     from .line_counter import VirtualLineCounter
     from .visitor_gender import VisitorGenderClassifier
 except ImportError:  # Supports running this file directly from the repository root.
+    from daily_counters import roll_daily_counters
     from offline_store import OfflineStore
     from line_counter import VirtualLineCounter
     from visitor_gender import VisitorGenderClassifier
@@ -892,6 +894,16 @@ def main() -> None:
         while True:
             now = time.monotonic()
 
+            # Roll daily counters before any camera-state branch. This keeps
+            # date rollover correct while the camera is disabled or unavailable.
+            active_date, entries, exits, day_changed = roll_daily_counters(
+                active_date, local_date_key(), entries, exits
+            )
+            if day_changed:
+                publisher.reset_daily_gender_counts()
+                count_changed = True
+                print("New local day detected; daily entry/exit totals reset.")
+
             # Poll once per second rather than making a Firestore read for every
             # video frame. This is responsive enough for a remote camera switch.
             if now - last_command_poll >= 1.0:
@@ -1005,13 +1017,14 @@ def main() -> None:
                     )
 
             if camera is None:
-                if now - last_publish >= args.publish_seconds:
+                if count_changed or now - last_publish >= args.publish_seconds:
                     try:
                         publisher.publish(
                             entries, exits, current_inside,
                             sensor_online=False,
                         )
                         last_publish = now
+                        count_changed = False
                     except Exception as exc:  # noqa: BLE001
                         print(f"Firestore offline heartbeat failed: {exc}", file=sys.stderr)
                         last_publish = now
@@ -1061,25 +1074,42 @@ def main() -> None:
             )[0]
 
             boxes = result.boxes
+            tracked_people: list[tuple[int, tuple[int, int, int, int]]] = []
             if boxes is not None and boxes.id is not None:
                 xyxy = boxes.xyxy.cpu().tolist()
                 track_ids = boxes.id.int().cpu().tolist()
+                tracked_people = [
+                    (int(track_id), tuple(int(value) for value in coords))
+                    for coords, track_id in zip(xyxy, track_ids)
+                ]
 
-                for coords, track_id in zip(xyxy, track_ids):
-                    x1, y1, x2, y2 = (int(value) for value in coords)
+                # Batch all due crops into one classifier call per frame. If the
+                # optional model fails, counting remains active and categories
+                # safely fall back to Unknown for the rest of this process.
+                if gender_classifier is not None and tracked_people:
+                    try:
+                        gender_classifier.observe_many(
+                            frame,
+                            [(track_id, box) for track_id, box in tracked_people],
+                            frame_index=frame_index,
+                        )
+                    except Exception as exc:  # noqa: BLE001 - classification is optional.
+                        print(
+                            "Visitor classifier failed; disabling it and continuing "
+                            f"with Unknown categories: {exc}",
+                            file=sys.stderr,
+                        )
+                        gender_classifier.clear()
+                        gender_classifier = None
+                        publisher.gender_classifier_enabled = False
+
+                for track_id, (x1, y1, x2, y2) in tracked_people:
                     center_x = (x1 + x2) // 2
                     # For an oblique exterior camera, the lower-center of the
                     # person box better approximates the person's floor position.
                     anchor_x = center_x
                     anchor_y = max(0, min(height - 1, y2))
 
-                    if gender_classifier:
-                        gender_classifier.observe(
-                            track_id,
-                            frame,
-                            (x1, y1, x2, y2),
-                            frame_index=frame_index,
-                        )
                     visitor_category = (
                         gender_classifier.estimate(track_id)
                         if gender_classifier else "unknown"
@@ -1156,14 +1186,6 @@ def main() -> None:
             ):
                 if publisher.schedule_crowd_alert(current_inside, alert_threshold):
                     last_alert_attempt = now
-
-            today = local_date_key()
-            if today != active_date:
-                active_date = today
-                entries, exits = 0, 0
-                publisher.reset_daily_gender_counts()
-                count_changed = True
-                print("New local day detected; daily entry/exit totals reset.")
 
             if count_changed or now - last_publish >= args.publish_seconds:
                 try:

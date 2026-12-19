@@ -45,6 +45,87 @@ class TrackGenderAggregatorTests(unittest.TestCase):
         aggregator.clear()
         self.assertEqual(aggregator.estimate(3, now=1), UNKNOWN)
 
+    def test_observe_many_batches_multiple_people_in_one_model_call(self):
+        from computer_vision.visitor_gender import VisitorGenderClassifier
+
+        class FakeCrop:
+            size = 100
+
+        class FakeFrame:
+            shape = (120, 120, 3)
+
+            def __getitem__(self, _):
+                return FakeCrop()
+
+        class FakeProbabilities:
+            def __init__(self, values):
+                self.data = values
+
+        class FakeResult:
+            def __init__(self, values):
+                self.probs = FakeProbabilities(values)
+
+        class FakeModel:
+            def __init__(self):
+                self.calls = []
+
+            def predict(self, **kwargs):
+                self.calls.append(kwargs)
+                return [
+                    FakeResult([0.96, 0.04]),
+                    FakeResult([0.03, 0.97]),
+                ]
+
+        classifier = VisitorGenderClassifier.__new__(VisitorGenderClassifier)
+        classifier.model = FakeModel()
+        classifier.class_categories = {0: MALE, 1: FEMALE}
+        classifier.aggregator = TrackGenderAggregator(min_observations=1)
+        classifier.sample_interval_frames = 1
+        classifier._last_sample_frame = {}
+        classifier._last_seen = {}
+        classifier.track_timeout_seconds = 15.0
+
+        classifier.observe_many(
+            FakeFrame(),
+            [(11, (0, 0, 60, 90)), (12, (20, 10, 90, 110))],
+            frame_index=1,
+        )
+
+        self.assertEqual(len(classifier.model.calls), 1)
+        self.assertEqual(len(classifier.model.calls[0]["source"]), 2)
+        self.assertEqual(classifier.estimate(11), MALE)
+        self.assertEqual(classifier.estimate(12), FEMALE)
+
+    def test_batch_result_count_mismatch_raises_clear_error(self):
+        from computer_vision.visitor_gender import VisitorGenderClassifier
+
+        class FakeCrop:
+            size = 100
+
+        class FakeFrame:
+            shape = (120, 120, 3)
+
+            def __getitem__(self, _):
+                return FakeCrop()
+
+        class FakeModel:
+            def predict(self, **kwargs):
+                return []
+
+        classifier = VisitorGenderClassifier.__new__(VisitorGenderClassifier)
+        classifier.model = FakeModel()
+        classifier.class_categories = {0: MALE, 1: FEMALE}
+        classifier.aggregator = TrackGenderAggregator(min_observations=1)
+        classifier.sample_interval_frames = 1
+        classifier._last_sample_frame = {}
+        classifier._last_seen = {}
+        classifier.track_timeout_seconds = 15.0
+
+        with self.assertRaisesRegex(RuntimeError, "different number of results"):
+            classifier.observe_many(
+                FakeFrame(), [(11, (0, 0, 60, 90))], frame_index=1
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

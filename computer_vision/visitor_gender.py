@@ -174,6 +174,88 @@ class VisitorGenderClassifier:
             self._last_seen.pop(track_id, None)
             self._last_sample_frame.pop(track_id, None)
 
+    @staticmethod
+    def _probability_values(result) -> list[float]:
+        if result is None or result.probs is None:
+            raise RuntimeError(
+                "The supplied model must be an Ultralytics image-classification model."
+            )
+        raw_scores = result.probs.data
+        if hasattr(raw_scores, "detach"):
+            values = raw_scores.detach().cpu().tolist()
+        elif hasattr(raw_scores, "tolist"):
+            values = raw_scores.tolist()
+        else:
+            values = list(raw_scores)
+        return [float(value) for value in values]
+
+    def observe_many(
+        self,
+        frame,
+        visitors: list[tuple[int, tuple[int, int, int, int]]],
+        *,
+        frame_index: int,
+    ) -> None:
+        """Sample eligible tracks and classify all crops in one inference batch."""
+        now = monotonic()
+        self._prune(now)
+        height, width = frame.shape[:2]
+        crops = []
+        sampled_track_ids: list[int] = []
+
+        for track_id, box in visitors:
+            key = int(track_id)
+            self._last_seen[key] = now
+            self.aggregator.touch(key, now=now)
+
+            last_sample = self._last_sample_frame.get(key)
+            if (
+                last_sample is not None
+                and frame_index - last_sample < self.sample_interval_frames
+            ):
+                continue
+
+            x1, y1, x2, y2 = box
+            x1 = max(0, min(width, int(x1)))
+            x2 = max(0, min(width, int(x2)))
+            y1 = max(0, min(height, int(y1)))
+            y2 = max(0, min(height, int(y2)))
+            if x2 - x1 < 24 or y2 - y1 < 40:
+                continue
+
+            crop = frame[y1:y2, x1:x2]
+            if crop.size == 0:
+                continue
+
+            self._last_sample_frame[key] = frame_index
+            crops.append(crop)
+            sampled_track_ids.append(key)
+
+        if not crops:
+            return
+
+        results = self.model.predict(
+            source=crops,
+            batch=len(crops),
+            verbose=False,
+        )
+        if len(results) != len(sampled_track_ids):
+            raise RuntimeError(
+                "Classifier returned a different number of results than input crops."
+            )
+
+        for track_id, result in zip(sampled_track_ids, results):
+            values = self._probability_values(result)
+            if len(values) <= max(self.class_categories):
+                raise RuntimeError(
+                    "Classifier output does not match class-name metadata."
+                )
+
+            scores = {MALE: 0.0, FEMALE: 0.0}
+            for class_index, category in self.class_categories.items():
+                scores[category] += values[class_index]
+            self.aggregator.add_observation(track_id, scores, now=now)
+
     def observe(
         self,
         track_id: int,
@@ -182,45 +264,12 @@ class VisitorGenderClassifier:
         *,
         frame_index: int,
     ) -> None:
-        now = monotonic()
-        self._prune(now)
-        key = int(track_id)
-        self._last_seen[key] = now
-        self.aggregator.touch(key, now=now)
-        last_sample = self._last_sample_frame.get(key)
-        if last_sample is not None and frame_index - last_sample < self.sample_interval_frames:
-            return
-
-        height, width = frame.shape[:2]
-        x1, y1, x2, y2 = box
-        x1 = max(0, min(width, int(x1)))
-        x2 = max(0, min(width, int(x2)))
-        y1 = max(0, min(height, int(y1)))
-        y2 = max(0, min(height, int(y2)))
-        if x2 - x1 < 24 or y2 - y1 < 40:
-            return
-        crop = frame[y1:y2, x1:x2]
-        if crop.size == 0:
-            return
-
-        self._last_sample_frame[key] = frame_index
-        results = self.model.predict(source=crop, verbose=False)
-        if not results or results[0].probs is None:
-            raise RuntimeError("The supplied model must be an Ultralytics image-classification model.")
-        raw_scores = results[0].probs.data
-        if hasattr(raw_scores, "detach"):
-            values = raw_scores.detach().cpu().tolist()
-        elif hasattr(raw_scores, "tolist"):
-            values = raw_scores.tolist()
-        else:
-            values = list(raw_scores)
-        if len(values) <= max(self.class_categories):
-            raise RuntimeError("Classifier output does not match class-name metadata.")
-
-        scores = {MALE: 0.0, FEMALE: 0.0}
-        for class_index, category in self.class_categories.items():
-            scores[category] += float(values[class_index])
-        self.aggregator.add_observation(key, scores, now=now)
+        """Backward-compatible single-track wrapper around batched inference."""
+        self.observe_many(
+            frame,
+            [(int(track_id), box)],
+            frame_index=frame_index,
+        )
 
     def estimate(self, track_id: int) -> str:
         return self.aggregator.estimate(int(track_id))
