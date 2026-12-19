@@ -19,6 +19,8 @@ class RealtimeService {
 
   final FirebaseFirestore _firestore;
 
+  static const int _chartWindowSize = 60;
+
   CollectionReference<Map<String, dynamic>> get _collection =>
       _firestore.collection('visitor_activity');
 
@@ -72,18 +74,18 @@ class RealtimeService {
     });
   }
 
-  // Read recent snapshots, excluding the mutable current-state document.
+  // Read up to 60 historical snapshots, excluding the mutable current state.
   // Fetch one extra document because the current document may be among the
-  // newest records and must not consume one of the 24 chart positions.
+  // newest records and must not consume one of the chart positions.
   Stream<List<CustomerChartPoint>> watchChartPoints() {
     return _collection
         .orderBy('timestamp', descending: true)
-        .limit(25)
+        .limit(_chartWindowSize + 1)
         .snapshots()
         .map((snapshot) {
       final docs = snapshot.docs
           .where((doc) => doc.id != _currentDocumentId)
-          .take(24)
+          .take(_chartWindowSize)
           .toList()
           .reversed;
 
