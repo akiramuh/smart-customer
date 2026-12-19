@@ -72,7 +72,12 @@ async function requireAdmin(uid: string): Promise<void> {
     getFirestore().collection("users").doc(uid).get(),
     getAuth().getUser(uid),
   ]);
-  if (snapshot.data()?.role !== "admin" || authUser.disabled) {
+  const roleData = snapshot.data();
+  if (
+    roleData?.role !== "admin" ||
+    roleData.disabled === true ||
+    authUser.disabled
+  ) {
     throw new HttpsError(
       "permission-denied",
       "Hanya administrator aktif yang dapat mengelola pengguna.",
