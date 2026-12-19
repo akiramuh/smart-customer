@@ -874,19 +874,25 @@ def main() -> None:
     gender_classifier = None
     if args.gender_model:
         gender_model_path = Path(args.gender_model).expanduser()
-        if not gender_model_path.is_file():
-            raise SystemExit(
-                f"Gender classification weights not found: {gender_model_path}"
-            )
         try:
+            if not gender_model_path.is_file():
+                raise FileNotFoundError(
+                    f"Gender classification weights not found: {gender_model_path}"
+                )
             gender_classifier = VisitorGenderClassifier(
                 str(gender_model_path),
                 min_confidence=args.gender_min_confidence,
                 min_observations=args.gender_min_observations,
                 sample_interval_frames=args.gender_sample_interval,
             )
-        except (ValueError, RuntimeError) as exc:
-            raise SystemExit(f"Could not initialize visitor gender classifier: {exc}") from exc
+        except Exception as exc:  # noqa: BLE001 - optional model must not stop counting.
+            print(
+                "Visitor gender classifier could not be initialized; "
+                "continuing with Unknown categories: "
+                f"{exc}",
+                file=sys.stderr,
+            )
+            gender_classifier = None
 
     publisher.gender_classifier_enabled = gender_classifier is not None
     print(
