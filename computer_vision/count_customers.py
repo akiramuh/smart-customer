@@ -25,19 +25,44 @@ import cv2
 
 try:
     from .offline_store import OfflineStore
+    from .line_counter import VirtualLineCounter
 except ImportError:  # Supports running this file directly from the repository root.
     from offline_store import OfflineStore
+    from line_counter import VirtualLineCounter
 
 import firebase_admin
 from firebase_admin import credentials, firestore, messaging
 from ultralytics import YOLO
 
 
+def parse_normalized_point(value: str) -> tuple[float, float]:
+    """Parse an image point as normalized x,y coordinates in the 0..1 range."""
+    try:
+        parts = [float(part.strip()) for part in value.split(",")]
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "Point must use the format x,y (for example 0.15,0.62)."
+        ) from exc
+    if len(parts) != 2 or any(not 0.0 <= part <= 1.0 for part in parts):
+        raise argparse.ArgumentTypeError(
+            "Point must contain two coordinates between 0 and 1."
+        )
+    return parts[0], parts[1]
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Count people crossing a virtual line and publish counts to Firestore."
     )
-    parser.add_argument("--camera", type=int, default=0, help="Camera device index (default: 0).")
+    parser.add_argument(
+        "--camera", type=int, default=0,
+        help="Camera device index (default: 0; retained for USB/webcam compatibility).",
+    )
+    parser.add_argument(
+        "--source", type=str, default=None,
+        help="Optional camera source: device index, video path, or RTSP/HTTP stream URL. "
+             "Also accepts SMART_CUSTOMER_CAMERA_URL environment variable.",
+    )
     parser.add_argument(
         "--model", type=str, default=None,
         help=(
@@ -51,7 +76,29 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--line-ratio", type=float, default=0.60,
-        help="Counting-line position as a fraction of frame height (0.05–0.95).",
+        help="Legacy horizontal-line position (used when --line-start/--line-end are omitted).",
+    )
+    parser.add_argument(
+        "--line-start", type=parse_normalized_point, default=None, metavar="X,Y",
+        help="Virtual-line start point as normalized frame coordinates, e.g. 0.15,0.62.",
+    )
+    parser.add_argument(
+        "--line-end", type=parse_normalized_point, default=None, metavar="X,Y",
+        help="Virtual-line end point as normalized frame coordinates, e.g. 0.85,0.56.",
+    )
+    parser.add_argument(
+        "--entry-direction",
+        choices=("negative-to-positive", "positive-to-negative"),
+        default="negative-to-positive",
+        help="Which side transition means IN. Reverse this after checking the preview.",
+    )
+    parser.add_argument(
+        "--line-deadband-px", type=float, default=10.0,
+        help="Ignore movement within this many pixels of the virtual line (default: 10).",
+    )
+    parser.add_argument(
+        "--crossing-confirm-frames", type=int, default=2,
+        help="Consecutive frames on the opposite side required to confirm a crossing (default: 2).",
     )
     parser.add_argument(
         "--credentials", "--service-account", dest="credentials", default=None,
@@ -427,6 +474,19 @@ class FirestorePublisher:
             or not last_snapshot_ms
             or now_ms - int(last_snapshot_ms) >= self.snapshot_seconds * 1000
         ):
+            state_payload = {
+                "cameraId": self.camera_id,
+                "dateKey": date_key,
+                "jumlahDiDalam": max(0, int(current_inside)),
+                "totalMasuk": max(0, int(entries)),
+                "totalKeluar": max(0, int(exits)),
+                "maxCapacity": max(1, int(self.max_capacity)),
+                "sensorOnline": bool(sensor_online),
+                "updatedBy": "yolo-python",
+                "schemaVersion": 1,
+                "updatedAtMillis": now_ms,
+                "timestamp": firestore.SERVER_TIMESTAMP,
+            }
             snapshot_payload = {
                 key: value
                 for key, value in state_payload.items()
@@ -572,14 +632,20 @@ def send_crowd_alert(current_inside: int, threshold: int, camera_id: str) -> str
     return messaging.send(message)
 
 
-def open_camera(index: int):
-    # DirectShow tends to be more reliable on Windows; fall back to OpenCV default.
-    if hasattr(cv2, "CAP_DSHOW") and os.name == "nt":
-        camera = cv2.VideoCapture(index, cv2.CAP_DSHOW)
+def open_camera(source: int | str):
+    """Open a local device, video file, or RTSP/HTTP camera stream."""
+    # DirectShow tends to be more reliable for local Windows camera devices.
+    if isinstance(source, int) and hasattr(cv2, "CAP_DSHOW") and os.name == "nt":
+        camera = cv2.VideoCapture(source, cv2.CAP_DSHOW)
         if camera.isOpened():
             return camera
         camera.release()
-    return cv2.VideoCapture(index)
+    camera = cv2.VideoCapture(source)
+    try:
+        camera.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    except (AttributeError, cv2.error):
+        pass
+    return camera
 
 
 def main() -> None:
@@ -588,6 +654,16 @@ def main() -> None:
         raise SystemExit("--confidence must be between 0 and 1.")
     if not 0.05 <= args.line_ratio <= 0.95:
         raise SystemExit("--line-ratio must be between 0.05 and 0.95.")
+    if (args.line_start is None) != (args.line_end is None):
+        raise SystemExit("--line-start and --line-end must be provided together.")
+    line_start = args.line_start or (0.05, args.line_ratio)
+    line_end = args.line_end or (0.95, args.line_ratio)
+    if line_start == line_end:
+        raise SystemExit("Virtual-line start and end points must be different.")
+    if args.line_deadband_px < 0:
+        raise SystemExit("--line-deadband-px must be zero or greater.")
+    if args.crossing_confirm_frames < 1:
+        raise SystemExit("--crossing-confirm-frames must be at least 1.")
     if args.max_capacity < 1:
         raise SystemExit("--max-capacity must be at least 1.")
     if args.alert_threshold < 1:
@@ -598,6 +674,30 @@ def main() -> None:
         raise SystemExit("--snapshot-seconds must be at least 30 to avoid excessive database writes.")
     if not args.camera_id.strip():
         raise SystemExit("--camera-id must not be empty.")
+
+    source_value = args.source or os.getenv("SMART_CUSTOMER_CAMERA_URL")
+    if source_value is None:
+        camera_source: int | str = args.camera
+    else:
+        source_value = source_value.strip()
+        if not source_value:
+            raise SystemExit("--source / SMART_CUSTOMER_CAMERA_URL must not be empty.")
+        try:
+            camera_source = int(source_value)
+        except ValueError:
+            camera_source = source_value
+
+    camera_source_label = (
+        f"device {camera_source}"
+        if isinstance(camera_source, int)
+        else "network stream or video source"
+    )
+    line_counter = VirtualLineCounter(
+        line_start=line_start,
+        line_end=line_end,
+        deadband_px=args.line_deadband_px,
+        confirm_frames=args.crossing_confirm_frames,
+    )
 
     script_dir = Path(__file__).resolve().parent
     camera_id = args.camera_id.strip()
@@ -651,7 +751,6 @@ def main() -> None:
     camera_online = False
     last_camera_attempt = 0.0
     last_command_poll = 0.0
-    previous_centers: dict[int, int] = {}
 
     alert_pending = alerts_enabled and current_inside >= alert_threshold
     last_alert_attempt = 0.0
@@ -661,6 +760,12 @@ def main() -> None:
     print("Customer counting service started.")
     print(f"Crowd alert threshold: {alert_threshold} people; notifications: {'ON' if alerts_enabled else 'OFF'}; FCM topic: {FCM_ALERT_TOPIC}")
     print(f"Camera initial state requested by app: {'ON' if camera_enabled else 'OFF'}")
+    print(f"Camera source: {camera_source_label}")
+    print(
+        "Virtual line: "
+        f"start={line_start}, end={line_end}; "
+        f"entry direction={args.entry_direction}; anchor=bottom-center"
+    )
     if args.preview:
         print("Preview/debug mode enabled. Press Q or Esc to stop.")
     else:
@@ -734,7 +839,7 @@ def main() -> None:
                     camera.release()
                     camera = None
                     print("Camera released by remote command.")
-                previous_centers.clear()
+                line_counter.clear()
                 alert_pending = False
 
                 if camera_online or count_changed or now - last_publish >= args.publish_seconds:
@@ -766,11 +871,11 @@ def main() -> None:
             # or unavailable instead of terminating the whole service.
             if camera is None and now - last_camera_attempt >= 3.0:
                 last_camera_attempt = now
-                candidate = open_camera(args.camera)
+                candidate = open_camera(camera_source)
                 if candidate.isOpened():
                     camera = candidate
                     camera_online = True
-                    previous_centers.clear()
+                    line_counter.clear()
                     print("Camera opened; Computer Vision is active.")
                     try:
                         publisher.publish(
@@ -784,7 +889,7 @@ def main() -> None:
                 else:
                     candidate.release()
                     print(
-                        f"Camera index {args.camera} is unavailable; retrying in 3 seconds.",
+                        f"Camera source ({camera_source_label}) is unavailable; retrying in 3 seconds.",
                         file=sys.stderr,
                     )
 
@@ -816,7 +921,7 @@ def main() -> None:
                 camera.release()
                 camera = None
                 camera_online = False
-                previous_centers.clear()
+                line_counter.clear()
                 alert_pending = False
                 try:
                     publisher.publish(
@@ -831,7 +936,7 @@ def main() -> None:
                 continue
 
             height, width = frame.shape[:2]
-            line_y = int(height * args.line_ratio)
+            line_start_px, line_end_px = line_counter.line_pixels((width, height))
             result = model.track(
                 frame,
                 persist=True,
@@ -849,12 +954,19 @@ def main() -> None:
                 for coords, track_id in zip(xyxy, track_ids):
                     x1, y1, x2, y2 = (int(value) for value in coords)
                     center_x = (x1 + x2) // 2
-                    center_y = (y1 + y2) // 2
-                    count_y = center_y
+                    # For an oblique exterior camera, the lower-center of the
+                    # person box better approximates the person's floor position.
+                    anchor_x = center_x
+                    anchor_y = max(0, min(height - 1, y2))
 
-                    old_y = previous_centers.get(track_id)
+                    crossing_direction = line_counter.update(
+                        track_id,
+                        (anchor_x, anchor_y),
+                        frame_size=(width, height),
+                        now=time.monotonic(),
+                    )
 
-                    if old_y is not None and old_y < line_y <= count_y:
+                    if crossing_direction == args.entry_direction:
                         previous_inside = current_inside
                         entries += 1
                         current_inside += 1
@@ -865,7 +977,7 @@ def main() -> None:
                         )
                         if previous_inside < alert_threshold <= current_inside:
                             alert_pending = True
-                    elif old_y is not None and old_y > line_y >= count_y:
+                    elif crossing_direction is not None:
                         exits += 1
                         current_inside = max(0, current_inside - 1)
                         count_changed = True
@@ -876,11 +988,9 @@ def main() -> None:
                         if current_inside < alert_threshold:
                             alert_pending = False
 
-                    previous_centers[track_id] = count_y
-
                     if args.preview:
                         cv2.rectangle(frame, (x1, y1), (x2, y2), (50, 210, 90), 2)
-                        cv2.circle(frame, (center_x, count_y), 4, (50, 210, 90), -1)
+                        cv2.circle(frame, (anchor_x, anchor_y), 4, (0, 220, 255), -1)
                         cv2.putText(
                             frame, f"Person ID {track_id}", (x1, max(20, y1 - 8)),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.55, (50, 210, 90), 2, cv2.LINE_AA,
@@ -930,10 +1040,19 @@ def main() -> None:
                     last_publish = now
 
             if args.preview:
-                cv2.line(frame, (0, line_y), (width, line_y), (0, 220, 255), 2)
+                cv2.line(frame, line_start_px, line_end_px, (0, 220, 255), 3)
+                cv2.circle(frame, line_start_px, 5, (255, 180, 0), -1)
+                cv2.circle(frame, line_end_px, 5, (255, 180, 0), -1)
+                label_x = max(8, min(width - 180, line_start_px[0]))
+                label_y = max(22, min(height - 10, line_start_px[1] - 10))
                 cv2.putText(
-                    frame, "COUNTING LINE", (12, max(25, line_y - 10)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 220, 255), 2, cv2.LINE_AA,
+                    frame, "VIRTUAL LINE (A -> B)", (label_x, label_y),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 220, 255), 2, cv2.LINE_AA,
+                )
+                cv2.putText(
+                    frame, f"IN direction: {args.entry_direction}",
+                    (12, 128), cv2.FONT_HERSHEY_SIMPLEX, 0.42,
+                    (255, 255, 255), 1, cv2.LINE_AA,
                 )
                 cv2.rectangle(frame, (8, 8), (340, 105), (25, 32, 48), -1)
                 cv2.putText(frame, f"Masuk: {entries}", (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
