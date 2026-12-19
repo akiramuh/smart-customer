@@ -2,7 +2,7 @@ name: Python Offline-First Checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
     paths:
       - "computer_vision/**"
       - ".github/workflows/python-offline-tests.yml"
