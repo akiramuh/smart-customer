@@ -1,0 +1,40 @@
+name: Firestore Rules Tests
+
+on:
+  push:
+    branches: [main, "feature/**"]
+    paths:
+      - "firestore.rules"
+      - "firebase.json"
+      - "security-tests/**"
+      - ".github/workflows/firestore-rules-ci.yml"
+  pull_request:
+    paths:
+      - "firestore.rules"
+      - "firebase.json"
+      - "security-tests/**"
+      - ".github/workflows/firestore-rules-ci.yml"
+
+jobs:
+  firestore-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: security-tests/package.json
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Install test dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: security-tests
+      - name: Run Firestore Rules Emulator tests
+        run: npm test
+        working-directory: security-tests

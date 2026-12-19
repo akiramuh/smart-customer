@@ -363,6 +363,22 @@ python -m py_compile .\computer_vision\count_customers.py
 
 Build web lokal menghasilkan file di `build/web`; perintah ini belum memublikasikan aplikasi ke hosting.
 
+## Pengujian Firestore Rules
+
+Aturan keamanan Firestore diuji otomatis menggunakan Firestore Emulator. Untuk
+menjalankan tes lokal (membutuhkan Node.js 24 dan Java 25):
+
+```powershell
+cd security-tests
+npm install
+npm test
+```
+
+Tes memverifikasi pembacaan berdasarkan role, penolakan akses anonim, larangan
+client menulis statistik, validasi activity log, serta izin dan validasi perintah
+kamera. Semua tes berjalan pada project demo lokal dan tidak menyentuh database
+Firebase produksi.
+
 ## Privasi dan keamanan
 
 - Jangan unggah service-account JSON, private key, token, password, atau file `.env` berisi rahasia.
