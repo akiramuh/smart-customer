@@ -1374,7 +1374,7 @@ class _CameraControlCardState extends State<_CameraControlCard> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              'Kendali webcam dari perangkat mobile',
+                              'Kendali kamera dari aplikasi mobile',
                               style: TextStyle(
                                 color: colors.onSurfaceVariant,
                                 fontSize: 12,
