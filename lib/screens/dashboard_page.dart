@@ -10,6 +10,7 @@ import '../services/command_service.dart';
 import '../services/activity_log_service.dart';
 import '../services/realtime_service.dart';
 import '../widgets/customer_chart.dart';
+import '../widgets/mobile_visitor_chart.dart';
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
@@ -177,7 +178,7 @@ class _DashboardContentState extends State<_DashboardContent> {
           live: sensorActive,
           stale: stale,
         ),
-        if (MediaQuery.sizeOf(context).width < 600) ...[
+        if (MediaQuery.sizeOf(context).width < 900) ...[
           const SizedBox(height: 16),
           _CameraControlCard(
             actualCameraOnline: sensorActive,
@@ -225,6 +226,8 @@ class _DashboardContentState extends State<_DashboardContent> {
           unknownCount: stats.unknownGenderCount,
           classifierEnabled: stats.genderClassifierEnabled,
         ),
+        const SizedBox(height: 18),
+        const MobileVisitorChart(),
         const SizedBox(height: 20),
         Text(
           'Kondisi sistem',
@@ -255,7 +258,7 @@ class _DashboardContentState extends State<_DashboardContent> {
               ),
               _SystemStatusRow(
                 icon: Icons.sensors_rounded,
-                label: 'Sensor pengunjung',
+                label: 'Kamera & Computer Vision',
                 value: sensorActive ? 'Aktif' : 'Tidak aktif',
                 active: sensorActive,
               ),
@@ -1211,8 +1214,8 @@ class _CameraControlCardState extends State<_CameraControlCard> {
         title: Text(enabled ? 'Aktifkan kamera?' : 'Matikan kamera?'),
         content: Text(
           enabled
-              ? 'Komputer akan membuka kembali webcam dan melanjutkan deteksi pengunjung.'
-              : 'Webcam akan dilepas dan proses deteksi pengunjung dihentikan sementara. '
+              ? 'Komputer akan mengaktifkan kembali kamera yang terhubung dan melanjutkan deteksi pengunjung.'
+              : 'Kamera akan dinonaktifkan dan proses deteksi pengunjung dihentikan sementara. '
                   'Program Computer Vision di komputer tetap berjalan untuk menerima perintah berikutnya.',
         ),
         actions: [
