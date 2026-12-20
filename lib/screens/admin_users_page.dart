@@ -134,8 +134,10 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     final passwordController = TextEditingController();
     final isEditing = user != null;
     final isSelf = user?.uid == FirebaseAuth.instance.currentUser?.uid;
-    final roles = const ['admin', 'operator', 'viewer'];
-    var selectedRole = roles.contains(user?.role) ? user!.role : 'viewer';
+    const roles = ['admin', 'operator', 'viewer'];
+    String? selectedRole = roles.contains(user?.role)
+        ? user!.role
+        : (isEditing ? null : 'viewer');
 
     final values = await showDialog<Map<String, String>>(
       context: context,
@@ -197,10 +199,17 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       initialValue: selectedRole,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Role akses',
-                        prefixIcon: Icon(Icons.admin_panel_settings_outlined),
+                        helperText: isEditing && selectedRole == null
+                            ? 'Role lama tidak dikenal. Pilih hanya bila ingin '
+                                'mengubah role akun.'
+                            : null,
+                        prefixIcon: const Icon(
+                          Icons.admin_panel_settings_outlined,
+                        ),
                       ),
+                      hint: const Text('Belum diatur'),
                       items: roles
                           .map(
                             (role) => DropdownMenuItem(
@@ -209,12 +218,16 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                             ),
                           )
                           .toList(),
+                      validator: (value) {
+                        if (!isEditing && value == null) {
+                          return 'Pilih role untuk akun baru.';
+                        }
+                        return null;
+                      },
                       onChanged: isSelf
                           ? null
                           : (value) {
-                              if (value != null) {
-                                setDialogState(() => selectedRole = value);
-                              }
+                              setDialogState(() => selectedRole = value);
                             },
                     ),
                     if (isSelf) ...[
@@ -241,12 +254,15 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
             FilledButton(
               onPressed: () {
                 if (!formKey.currentState!.validate()) return;
-                Navigator.of(dialogContext).pop({
+                final values = <String, String>{
                   'email': emailController.text.trim(),
                   'displayName': nameController.text.trim(),
                   'password': passwordController.text,
-                  'role': selectedRole,
-                });
+                };
+                if (selectedRole != null) {
+                  values['role'] = selectedRole!;
+                }
+                Navigator.of(dialogContext).pop(values);
               },
               child: Text(isEditing ? 'Simpan' : 'Buat akun'),
             ),
