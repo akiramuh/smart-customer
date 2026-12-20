@@ -169,6 +169,17 @@ firebase deploy --only functions:manageUsers --project smart-customer-ecc66
 
 Konfigurasi Firebase akan menjalankan ESLint dan TypeScript build sebelum deployment. Pastikan proses deploy selesai dengan sukses dan fungsi `manageUsers` terlihat di Firebase Console pada region `asia-southeast2`. Setelah itu, login sebagai admin untuk menggunakan halaman Manajemen Pengguna.
 
+Sebelum deployment atau setelah mengubah kode fungsi, jalankan integration test lokal dari root repository (butuh Node.js 24 dan Java 25):
+
+```powershell
+npm --prefix functions ci
+npm --prefix functions run build
+npm --prefix firestore-tests ci
+npm --prefix firestore-tests run test:manage-users
+```
+
+Test ini menyalakan Auth, Firestore, dan Functions Emulator dengan project demo `demo-smart-customer`. Akun, password, dan data yang dibuat hanya berada di emulator; tidak menyentuh project Firebase produksi. CI menjalankan test ini bersama Firestore Rules tests.
+
 Jika project masih Spark atau fungsi belum dideploy, halaman aplikasi akan menampilkan pesan bahwa `manageUsers` belum tersedia; gunakan prosedur Firebase Console pada bagian Spark. Tidak ada fungsi yang dideploy otomatis oleh CI.
 
 ### 6. Mengaktifkan push notification pada iOS

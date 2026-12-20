@@ -7,6 +7,7 @@ on:
       - "firestore.rules"
       - "firebase.json"
       - "firestore-tests/**"
+      - "functions/**"
       - ".github/workflows/firestore-rules-tests.yml"
   pull_request:
     paths:
@@ -26,15 +27,24 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: firestore-tests/package.json
-      - name: Set up Java for the Firestore Emulator
+          cache-dependency-path: firestore-tests/package-lock.json
+      - name: Set up Java for Firebase Emulators
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "25"
-      - name: Install test dependencies
-        run: npm install --no-audit --no-fund
+      - name: Install Cloud Functions dependencies
+        run: npm ci
+        working-directory: functions
+      - name: Build Cloud Functions
+        run: npm run build
+        working-directory: functions
+      - name: Install emulator test dependencies
+        run: npm ci
         working-directory: firestore-tests
       - name: Run Firestore Rules tests
         run: npm test
+        working-directory: firestore-tests
+      - name: Run manageUsers integration tests
+        run: npm run test:manage-users
         working-directory: firestore-tests

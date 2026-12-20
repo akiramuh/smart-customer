@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "firebase --config ../firebase.json emulators:exec --project demo-smart-customer --only firestore \"node --test firestore.rules.test.mjs\""
+    "test": "firebase --config ../firebase.json emulators:exec --project demo-smart-customer --only firestore \"node --test firestore.rules.test.mjs\"",
+    "test:manage-users": "firebase --config ../firebase.json emulators:exec --project demo-smart-customer --only auth,firestore,functions \"cd .. && node --test functions/test/manage-users.integration.test.mjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",
