@@ -1,11 +1,52 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:smart_customer_flutter/models/admin_user.dart';
 import 'package:smart_customer_flutter/models/customer_stats.dart';
 import 'package:smart_customer_flutter/models/visitor_command.dart';
 import 'package:smart_customer_flutter/screens/account_page.dart';
 
 void main() {
+  group('AdminUser model', () {
+    test('parses account fields and ISO timestamps', () {
+      final user = AdminUser.fromMap({
+        'uid': 'user-123',
+        'email': 'operator@example.com',
+        'displayName': 'Operator',
+        'disabled': false,
+        'role': 'operator',
+        'lastSignInTime': '2026-12-19T08:30:00.000Z',
+        'creationTime': '2026-11-01T06:00:00.000Z',
+      });
+
+      expect(user.uid, 'user-123');
+      expect(user.email, 'operator@example.com');
+      expect(user.displayName, 'Operator');
+      expect(user.disabled, isFalse);
+      expect(user.role, 'operator');
+      expect(user.lastSignInTime, DateTime.utc(2026, 12, 19, 8, 30));
+      expect(user.creationTime, DateTime.utc(2026, 11, 1, 6));
+    });
+
+    test('uses safe defaults for incomplete user payloads', () {
+      final user = AdminUser.fromMap({'uid': 'user-456'});
+
+      expect(user.email, isEmpty);
+      expect(user.displayName, isEmpty);
+      expect(user.disabled, isFalse);
+      expect(user.role, 'belum_diatur');
+      expect(user.lastSignInTime, isNull);
+      expect(user.creationTime, isNull);
+    });
+
+    test('maps supported roles to Indonesian labels', () {
+      expect(AdminUser.roleLabel('admin'), 'Administrator');
+      expect(AdminUser.roleLabel('operator'), 'Operator');
+      expect(AdminUser.roleLabel('viewer'), 'Pengamat');
+      expect(AdminUser.roleLabel('unknown'), 'Belum diatur');
+    });
+  });
+
   group('VisitorCommand camera control', () {
     test('cameraEnabled remains unset for existing command documents', () {
       final command = VisitorCommand.fromMap({

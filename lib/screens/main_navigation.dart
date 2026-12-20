@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'account_page.dart';
+import 'admin_users_page.dart';
 import 'analytics_page.dart';
 import 'dashboard_page.dart';
 import 'history_page.dart';
@@ -29,6 +30,7 @@ class _MainNavigationState extends State<MainNavigation> {
     HistoryPage(),
     SettingsPage(),
     ActivityLogPage(),
+    AdminUsersPage(),
   ];
 
   @override
@@ -147,6 +149,11 @@ class _MainNavigationState extends State<MainNavigation> {
                           icon: Icon(Icons.history_toggle_off_rounded),
                           selectedIcon: Icon(Icons.history_rounded),
                           label: Text('Log Aktivitas'),
+                        ),
+                        NavigationRailDestination(
+                          icon: Icon(Icons.manage_accounts_outlined),
+                          selectedIcon: Icon(Icons.manage_accounts_rounded),
+                          label: Text('Pengguna'),
                         ),
                       ],
                     ),
