@@ -75,7 +75,7 @@ class MobileVisitorChart extends StatelessWidget {
 
         final values = points.map((point) => point.visitors).toList();
         final latest = values.last;
-        final highest = values.reduce(math.max);
+        final highest = values.reduce((a, b) => math.max(a, b).toDouble());
         final average =
             values.reduce((total, value) => total + value) / values.length;
 
@@ -224,7 +224,10 @@ class _MobileVisitorChartPainter extends CustomPainter {
     final chartWidth = right - left;
     if (chartHeight <= 0 || chartWidth <= 0) return;
 
-    final maximum = math.max(1.0, values.reduce(math.max));
+    final maximum = math.max(
+      1.0,
+      values.reduce((a, b) => math.max(a, b).toDouble()),
+    ).toDouble();
     final average = values.reduce((sum, value) => sum + value) / values.length;
 
     final gridPaint = Paint()
@@ -236,7 +239,7 @@ class _MobileVisitorChartPainter extends CustomPainter {
     }
 
     double yFor(double value) =>
-        bottom - (value / maximum).clamp(0.0, 1.0) * chartHeight;
+        bottom - (value / maximum).clamp(0.0, 1.0).toDouble() * chartHeight;
 
     final averageY = yFor(average);
     final averagePaint = Paint()
@@ -245,7 +248,7 @@ class _MobileVisitorChartPainter extends CustomPainter {
     for (double x = left; x < right; x += 10) {
       canvas.drawLine(
         Offset(x, averageY),
-        Offset(math.min(x + 5, right), averageY),
+        Offset(math.min(x + 5, right).toDouble(), averageY),
         averagePaint,
       );
     }
