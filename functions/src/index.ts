@@ -69,7 +69,18 @@ async function requireAdmin(uid: string): Promise<void> {
     getFirestore().collection("users").doc(uid).get(),
     getAuth().getUser(uid),
   ]);
-  if (snapshot.data()?.role !== "admin" || authUser.disabled) {
+  const roleData = snapshot.data();
+  const firestoreDisabled = roleData?.disabled;
+  const hasInvalidDisabledValue =
+    firestoreDisabled !== undefined && typeof firestoreDisabled !== "boolean";
+
+  if (
+    !snapshot.exists ||
+    roleData?.role !== "admin" ||
+    firestoreDisabled === true ||
+    hasInvalidDisabledValue ||
+    authUser.disabled
+  ) {
     throw new HttpsError(
       "permission-denied",
       "Hanya administrator aktif yang dapat mengelola pengguna.",
@@ -144,14 +155,33 @@ async function requireAnotherAdmin(
   const target = await db.collection("users").doc(targetUid).get();
   if (target.data()?.role !== "admin") return;
 
-  const adminsQuery = db
+  const admins = await db
     .collection("users")
-    .where("role", "==", "admin");
-  const admins = await adminsQuery.get();
-  const otherActiveAdmins = admins.docs.filter((document) =>
-    document.id !== targetUid && document.data().disabled !== true,
+    .where("role", "==", "admin")
+    .get();
+
+  const otherCandidates = admins.docs.filter((document) => {
+    if (document.id === targetUid) return false;
+    const data = document.data();
+    const disabled = data.disabled;
+    return disabled === undefined || disabled === false;
+  });
+
+  // Firestore role state and Firebase Authentication state must both indicate
+  // an enabled account before it can count as the remaining active admin.
+  const activeChecks = await Promise.all(
+    otherCandidates.map(async (document) => {
+      try {
+        const authUser = await getAuth().getUser(document.id);
+        return !authUser.disabled;
+      } catch {
+        // An orphaned/deleted Auth account cannot preserve administrator access.
+        return false;
+      }
+    }),
   );
-  if (otherActiveAdmins.length === 0) {
+
+  if (!activeChecks.some(Boolean)) {
     throw new HttpsError(
       "failed-precondition",
       "Aksi ditolak karena sistem harus memiliki setidaknya satu " +
