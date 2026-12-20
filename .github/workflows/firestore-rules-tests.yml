@@ -14,6 +14,7 @@ on:
       - "firestore.rules"
       - "firebase.json"
       - "firestore-tests/**"
+      - "functions/**"
       - ".github/workflows/firestore-rules-tests.yml"
 
 jobs:
@@ -27,7 +28,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: firestore-tests/package-lock.json
+          cache-dependency-path: firestore-tests/package.json
       - name: Set up Java for Firebase Emulators
         uses: actions/setup-java@v4
         with:
@@ -40,7 +41,7 @@ jobs:
         run: npm run build
         working-directory: functions
       - name: Install emulator test dependencies
-        run: npm ci
+        run: npm install --no-audit --no-fund
         working-directory: firestore-tests
       - name: Run Firestore Rules tests
         run: npm test
