@@ -111,7 +111,7 @@ Di Firebase Console untuk proyek `smart-customer-ecc66`:
 1. Buka **Authentication → Sign-in method**.
 2. Aktifkan penyedia **Email/Password**.
 
-Aplikasi tidak menyediakan pendaftaran publik maupun halaman manajemen pengguna. Buat akun dan atur role melalui Firebase Console mengikuti bagian bootstrap di bawah.
+Aplikasi tidak menyediakan pendaftaran publik atau pengelolaan akun langsung. Gunakan panduan admin di aplikasi dan Firebase Console untuk membuat akun serta mengatur role.
 
 ### 3. Bootstrap admin dan pengelolaan akun
 
