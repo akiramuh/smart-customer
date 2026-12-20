@@ -175,7 +175,7 @@ async function requireAnotherAdmin(
         const authUser = await getAuth().getUser(document.id);
         return !authUser.disabled;
       } catch {
-        // An orphaned/deleted Auth account cannot preserve administrator access.
+        // An orphaned or deleted Auth account cannot preserve admin access.
         return false;
       }
     }),
