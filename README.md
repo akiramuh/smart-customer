@@ -38,6 +38,10 @@ Flutter Web / Mobile
   ↕
 Firebase Authentication + Firestore Rules
   (login, pembacaan data, dan otorisasi berbasis role)
+  ↕ permintaan khusus admin
+  Cloud Functions: manageUsers (region asia-southeast2)
+  ↓ Firebase Admin SDK
+  Firebase Authentication + users collection
 
 Bootstrap admin awal tetap dilakukan melalui Firebase Console. Setelah `manageUsers` dideploy pada Blaze, admin dapat mengelola akun dari aplikasi.
 ```
@@ -167,7 +171,7 @@ Konfigurasi Firebase akan menjalankan ESLint dan TypeScript build sebelum deploy
 
 Jika project masih Spark atau fungsi belum dideploy, halaman aplikasi akan menampilkan pesan bahwa `manageUsers` belum tersedia; gunakan prosedur Firebase Console pada bagian Spark. Tidak ada fungsi yang dideploy otomatis oleh CI.
 
-### 5. Mengaktifkan push notification pada iOS
+### 6. Mengaktifkan push notification pada iOS
 
 Dukungan iOS pada source Flutter sudah disiapkan: aplikasi meminta izin notifikasi melalui Firebase Messaging, berlangganan topic `smart_customer_alerts`, menampilkan notifikasi ketika aplikasi berada di foreground, dan mendaftarkan background message handler. Agar push benar-benar dapat diterima iPhone, konfigurasi Firebase iOS dan Apple Push Notification service (APNs) berikut tetap wajib dilakukan.
 
