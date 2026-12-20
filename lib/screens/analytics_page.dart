@@ -164,12 +164,50 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
-            return const Center(
+            final exceedsRangeLimit =
+                snapshot.error is AnalyticsRangeLimitException;
+            return Center(
               child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Gagal memuat analitik dari Firestore. Periksa koneksi dan izin akses.',
-                  textAlign: TextAlign.center,
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      exceedsRangeLimit
+                          ? Icons.filter_alt_off_rounded
+                          : Icons.cloud_off_rounded,
+                      size: 42,
+                      color: Colors.grey,
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      exceedsRangeLimit
+                          ? 'Rentang data terlalu luas'
+                          : 'Gagal memuat analitik',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      exceedsRangeLimit
+                          ? 'Periode ini melebihi batas '
+                              '${ApiService.maxAnalyticsRecords} dokumen per '
+                              'permintaan. Data tidak ditampilkan sebagian '
+                              'agar ringkasan dan ekspor tetap akurat. '
+                              'Perkecil rentang tanggal lalu coba lagi.'
+                          : 'Gagal memuat analitik dari Firestore. '
+                              'Periksa koneksi dan izin akses.',
+                      textAlign: TextAlign.center,
+                    ),
+                    if (exceedsRangeLimit) ...[
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: _pickRange,
+                        icon: const Icon(Icons.date_range_rounded),
+                        label: const Text('Perkecil rentang tanggal'),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             );
@@ -221,6 +259,14 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Batas aman: ${ApiService.maxAnalyticsRecords} snapshot '
+                'per permintaan. Perkecil periode bila batas terlampaui.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Colors.grey,
+                    ),
               ),
               const SizedBox(height: 16),
               if (records.isEmpty)

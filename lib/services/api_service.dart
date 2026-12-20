@@ -18,10 +18,18 @@ class ApiService {
   CollectionReference<Map<String, dynamic>> get _collection =>
       _firestore.collection('visitor_activity');
 
-  /// When no date range is supplied, keep legacy callers bounded. The
-  /// Analytics screen always supplies a date range and therefore reads every
-  /// matching document rather than silently stopping at the newest 500.
+  /// When no date range is supplied, keep legacy callers bounded to 500.
+  /// Date-bounded Analytics queries are capped at [maxAnalyticsRecords] plus
+  /// one detection document so oversized ranges fail visibly instead of
+  /// keeping an unbounded Firestore listener.
   static const int _maxRecords = 500;
+
+  /// Maximum number of historical documents read for a single Analytics query.
+  ///
+  /// The query requests one extra document to detect overflow. When the cap is
+  /// exceeded, the stream emits [AnalyticsRangeLimitException] instead of
+  /// returning incomplete metrics or an incomplete CSV export.
+  static const int maxAnalyticsRecords = 10000;
 
   Stream<List<_HistoryRecord>> _watchRecords({
     DateTime? startAt,
@@ -44,9 +52,16 @@ class ApiService {
     }
     if (startAt == null && endBefore == null) {
       query = query.limit(_maxRecords);
+    } else {
+      query = query.limit(maxAnalyticsRecords + 1);
     }
 
     return query.snapshots().map((snapshot) {
+      if ((startAt != null || endBefore != null) &&
+          snapshot.docs.length > maxAnalyticsRecords) {
+        throw AnalyticsRangeLimitException(maxAnalyticsRecords);
+      }
+
       final records = <_HistoryRecord>[];
 
       for (final doc in snapshot.docs) {
@@ -296,6 +311,20 @@ class _HistoryRecord {
   final int customersInside;
   final int maxCapacity;
   final String densityStatus;
+}
+
+/// Thrown when an Analytics date range contains more documents than allowed.
+///
+/// The caller must ask the user to narrow the date range. Partial aggregates
+/// must not be presented as though they cover the complete selected period.
+class AnalyticsRangeLimitException implements Exception {
+  const AnalyticsRangeLimitException(this.maxRecords);
+
+  final int maxRecords;
+
+  @override
+  String toString() =>
+      'Analytics range exceeds the limit of $maxRecords documents.';
 }
 
 /// A single page of history records plus the Firestore cursor for the next page.
