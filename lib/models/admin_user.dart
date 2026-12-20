@@ -44,7 +44,7 @@ class AdminUser {
     if (source.isEmpty) return '?';
     final parts = source.split(RegExp(r'\s+'));
     if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
-    return '${parts.first.characters.first}${parts.last.substring(0, 1)}'
+    return '${parts.first.substring(0, 1)}${parts.last.substring(0, 1)}'
         .toUpperCase();
   }
 
