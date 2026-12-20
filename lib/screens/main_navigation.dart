@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import 'account_page.dart';
@@ -24,14 +26,46 @@ class _MainNavigationState extends State<MainNavigation> {
     AccountPage(),
   ];
 
-  static const _desktopPages = [
-    DashboardPage(),
-    AnalyticsPage(),
-    HistoryPage(),
-    SettingsPage(),
-    ActivityLogPage(),
-    AdminUsersPage(),
-  ];
+  List<_DesktopNavigationItem> _desktopItems({required bool isAdmin}) => [
+        _DesktopNavigationItem(
+          page: const DashboardPage(),
+          label: 'Dashboard',
+          icon: Icons.dashboard_outlined,
+          selectedIcon: Icons.dashboard_rounded,
+        ),
+        _DesktopNavigationItem(
+          page: const AnalyticsPage(),
+          label: 'Analitik',
+          icon: Icons.insights_outlined,
+          selectedIcon: Icons.insights_rounded,
+        ),
+        _DesktopNavigationItem(
+          page: const HistoryPage(),
+          label: 'Riwayat',
+          icon: Icons.history_outlined,
+          selectedIcon: Icons.history_rounded,
+        ),
+        _DesktopNavigationItem(
+          page: const SettingsPage(),
+          label: 'Pengaturan',
+          icon: Icons.settings_outlined,
+          selectedIcon: Icons.settings_rounded,
+        ),
+        if (isAdmin)
+          _DesktopNavigationItem(
+            page: const ActivityLogPage(),
+            label: 'Log Aktivitas',
+            icon: Icons.history_toggle_off_rounded,
+            selectedIcon: Icons.history_rounded,
+          ),
+        if (isAdmin)
+          _DesktopNavigationItem(
+            page: const AdminUsersPage(),
+            label: 'Panduan Pengguna',
+            icon: Icons.manage_accounts_outlined,
+            selectedIcon: Icons.manage_accounts_rounded,
+          ),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -46,141 +80,160 @@ class _MainNavigationState extends State<MainNavigation> {
   }
 
   Widget _buildDesktopNavigation() {
-    return Scaffold(
-      body: Row(
-        children: [
-          Container(
-            width: 248,
-            color: Colors.white,
-            child: SafeArea(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 22, 16, 22),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEAF2FF),
-                            borderRadius: BorderRadius.circular(13),
-                          ),
-                          child: const Icon(
-                            Icons.storefront_rounded,
-                            color: Color(0xFF175CD3),
-                          ),
-                        ),
-                        const SizedBox(width: 11),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Smart Customer',
-                                style: TextStyle(
-                                  color: Color(0xFF152033),
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              SizedBox(height: 3),
-                              Text(
-                                'Monitoring Minimarket',
-                                style: TextStyle(
-                                  color: Color(0xFF657184),
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1, color: Color(0xFFEEF1F5)),
-                  Expanded(
-                    child: NavigationRail(
-                      extended: true,
-                      minExtendedWidth: 248,
-                      backgroundColor: Colors.white,
-                      selectedIndex: _desktopIndex,
-                      onDestinationSelected: (index) {
-                        setState(() => _desktopIndex = index);
-                      },
-                      indicatorColor: const Color(0xFFEAF2FF),
-                      selectedIconTheme: const IconThemeData(
-                        color: Color(0xFF175CD3),
-                      ),
-                      selectedLabelTextStyle: const TextStyle(
-                        color: Color(0xFF175CD3),
-                        fontWeight: FontWeight.w700,
-                      ),
-                      unselectedIconTheme: const IconThemeData(
-                        color: Color(0xFF667085),
-                      ),
-                      unselectedLabelTextStyle: const TextStyle(
-                        color: Color(0xFF667085),
-                        fontWeight: FontWeight.w600,
-                      ),
-                      destinations: const [
-                        NavigationRailDestination(
-                          icon: Icon(Icons.dashboard_outlined),
-                          selectedIcon: Icon(Icons.dashboard_rounded),
-                          label: Text('Dashboard'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.insights_outlined),
-                          selectedIcon: Icon(Icons.insights_rounded),
-                          label: Text('Analitik'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.history_outlined),
-                          selectedIcon: Icon(Icons.history_rounded),
-                          label: Text('Riwayat'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.settings_outlined),
-                          selectedIcon: Icon(Icons.settings_rounded),
-                          label: Text('Pengaturan'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.history_toggle_off_rounded),
-                          selectedIcon: Icon(Icons.history_rounded),
-                          label: Text('Log Aktivitas'),
-                        ),
-                        NavigationRailDestination(
-                          icon: Icon(Icons.manage_accounts_outlined),
-                          selectedIcon: Icon(Icons.manage_accounts_rounded),
-                          label: Text('Pengguna'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1, color: Color(0xFFEEF1F5)),
-                  const Padding(
-                    padding: EdgeInsets.all(18),
-                    child: Text(
-                      'Smart Customer · Web Dashboard',
-                      style: TextStyle(
-                        color: Color(0xFF98A2B3),
-                        fontSize: 10,
-                      ),
-                    ),
-                  ),
-                ],
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      return const Scaffold(
+        body: Center(child: Text('Silakan login kembali.')),
+      );
+    }
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .snapshots(includeMetadataChanges: true),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        if (snapshot.hasError || snapshot.data?.exists != true) {
+          return const Scaffold(
+            body: Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Menu belum dapat dimuat karena hak akses akun tidak '
+                  'berhasil diverifikasi. Periksa koneksi dan dokumen role.',
+                  textAlign: TextAlign.center,
+                ),
               ),
             ),
+          );
+        }
+
+        final role = snapshot.data?.data()?['role'];
+        final items = _desktopItems(isAdmin: role == 'admin');
+        final selectedIndex =
+            _desktopIndex < items.length ? _desktopIndex : 0;
+        final colors = Theme.of(context).colorScheme;
+
+        return Scaffold(
+          body: Row(
+            children: [
+              Container(
+                width: 248,
+                color: colors.surface,
+                child: SafeArea(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 22, 16, 22),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: colors.primaryContainer,
+                                borderRadius: BorderRadius.circular(13),
+                              ),
+                              child: Icon(
+                                Icons.storefront_rounded,
+                                color: colors.onPrimaryContainer,
+                              ),
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Smart Customer',
+                                    style: TextStyle(
+                                      color: colors.onSurface,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'Monitoring Minimarket',
+                                    style: TextStyle(
+                                      color: colors.onSurfaceVariant,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Divider(height: 1, color: colors.outlineVariant),
+                      Expanded(
+                        child: NavigationRail(
+                          extended: true,
+                          minExtendedWidth: 248,
+                          backgroundColor: colors.surface,
+                          selectedIndex: selectedIndex,
+                          onDestinationSelected: (index) {
+                            setState(() => _desktopIndex = index);
+                          },
+                          indicatorColor: colors.primaryContainer,
+                          selectedIconTheme: IconThemeData(
+                            color: colors.primary,
+                          ),
+                          selectedLabelTextStyle: TextStyle(
+                            color: colors.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          unselectedIconTheme: IconThemeData(
+                            color: colors.onSurfaceVariant,
+                          ),
+                          unselectedLabelTextStyle: TextStyle(
+                            color: colors.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          destinations: [
+                            for (final item in items)
+                              NavigationRailDestination(
+                                icon: Icon(item.icon),
+                                selectedIcon: Icon(item.selectedIcon),
+                                label: Text(item.label),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Divider(height: 1, color: colors.outlineVariant),
+                      Padding(
+                        padding: const EdgeInsets.all(18),
+                        child: Text(
+                          'Smart Customer · Firebase Spark',
+                          style: TextStyle(
+                            color: colors.onSurfaceVariant,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: IndexedStack(
+                  index: selectedIndex,
+                  children: [for (final item in items) item.page],
+                ),
+              ),
+            ],
           ),
-          Expanded(
-            child: IndexedStack(
-              index: _desktopIndex,
-              children: _desktopPages,
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -215,4 +268,18 @@ class _MainNavigationState extends State<MainNavigation> {
       ),
     );
   }
+}
+
+class _DesktopNavigationItem {
+  const _DesktopNavigationItem({
+    required this.page,
+    required this.label,
+    required this.icon,
+    required this.selectedIcon,
+  });
+
+  final Widget page;
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
 }
