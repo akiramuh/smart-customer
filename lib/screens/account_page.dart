@@ -201,7 +201,13 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   Widget _adminUsersEntry(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
+    final User? user;
+    try {
+      user = FirebaseAuth.instance.currentUser;
+    } catch (_) {
+      // Widget tests and pre-Firebase previews have no default app instance.
+      return const SizedBox.shrink();
+    }
     if (user == null) return const SizedBox.shrink();
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(

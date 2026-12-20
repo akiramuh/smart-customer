@@ -260,7 +260,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     passwordController.dispose();
     if (values == null || !mounted) return;
 
-    if (isEditing) {
+    if (user != null) {
       await _runAction(
         successMessage: 'Data pengguna berhasil diperbarui.',
         action: () => _service.updateUser(

@@ -43,8 +43,8 @@ class AdminUser {
     final source = title.trim();
     if (source.isEmpty) return '?';
     final parts = source.split(RegExp(r'\s+'));
-    if (parts.length == 1) return parts.first.characters.first.toUpperCase();
-    return '${parts.first.characters.first}${parts.last.characters.first}'
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return '${parts.first.characters.first}${parts.last.substring(0, 1)}'
         .toUpperCase();
   }
 
