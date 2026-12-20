@@ -474,7 +474,16 @@ class _AccountPageState extends State<AccountPage> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                if (_loadingNotificationStatus || _updatingNotification)
+                if (!notificationSupported)
+                  Text(
+                    'Tidak tersedia',
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                else if (_loadingNotificationStatus || _updatingNotification)
                   const SizedBox(
                     width: 24,
                     height: 24,
@@ -483,9 +492,7 @@ class _AccountPageState extends State<AccountPage> {
                 else
                   Switch.adaptive(
                     value: _notificationsEnabled,
-                    onChanged: notificationSupported
-                        ? _changeNotification
-                        : null,
+                    onChanged: _changeNotification,
                   ),
               ],
             ),
