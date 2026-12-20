@@ -196,7 +196,10 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
   const auth = getAuth();
 
   if (action === "list") {
-    const page = await auth.listUsers(1000);
+    // Firebase Auth returns at most 1,000 accounts per page. Keep its opaque
+    // cursor so the administrator client can request the next page safely.
+    const pageToken = readString(data, "pageToken");
+    const page = await auth.listUsers(1000, pageToken);
     const roleSnapshots = await db.getAll(
       ...page.users.map((user) => db.collection("users").doc(user.uid)),
     );
@@ -205,11 +208,16 @@ export const manageUsers = onCall({region: REGION}, async (request) => {
       roleByUid.set(page.users[i].uid, roleSnapshots[i].data() ?? {});
     }
 
-    const users = page.users
-      .map((user) => userPayload(user, roleByUid.get(user.uid)))
-      .sort((a, b) => a.email.localeCompare(b.email));
+    const users = page.users.map((user) =>
+      userPayload(user, roleByUid.get(user.uid)),
+    );
 
-    return {users, truncated: Boolean(page.pageToken)};
+    return {
+      users,
+      // Keep "truncated" for compatibility with any existing callers.
+      truncated: Boolean(page.pageToken),
+      nextPageToken: page.pageToken ?? null,
+    };
   }
 
   if (action === "create") {
