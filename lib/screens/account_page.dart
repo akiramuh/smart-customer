@@ -250,10 +250,10 @@ class _AccountPageState extends State<AccountPage> {
                 ),
               ),
               title: const Text(
-                'Manajemen Pengguna',
+                'Panduan Pengelolaan Pengguna',
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
-              subtitle: const Text('Khusus administrator'),
+              subtitle: const Text('Kelola akun melalui Firebase Console (Spark)'),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () {
                 Navigator.of(context).push(
@@ -461,7 +461,9 @@ class _AccountPageState extends State<AccountPage> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Pemberitahuan saat minimarket mencapai kondisi ramai.',
+                        notificationSupported
+                            ? 'Pemberitahuan saat minimarket mencapai kondisi ramai.'
+                            : 'Push notification browser belum dikonfigurasi. Gunakan aplikasi Android/iOS untuk menerima notifikasi.',
                         style: TextStyle(
                           color: colors.onSurfaceVariant,
                           fontSize: 12,
@@ -472,7 +474,16 @@ class _AccountPageState extends State<AccountPage> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                if (_loadingNotificationStatus || _updatingNotification)
+                if (!notificationSupported)
+                  Text(
+                    'Tidak tersedia',
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                else if (_loadingNotificationStatus || _updatingNotification)
                   const SizedBox(
                     width: 24,
                     height: 24,
@@ -481,9 +492,7 @@ class _AccountPageState extends State<AccountPage> {
                 else
                   Switch.adaptive(
                     value: _notificationsEnabled,
-                    onChanged: notificationSupported
-                        ? _changeNotification
-                        : null,
+                    onChanged: _changeNotification,
                   ),
               ],
             ),
@@ -493,7 +502,7 @@ class _AccountPageState extends State<AccountPage> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
-                'Notifikasi push tersedia pada aplikasi Android dan iOS.',
+                'Push notification saat ini hanya tersedia pada aplikasi Android dan iOS. Browser Web belum dikonfigurasi dengan service worker dan VAPID key.',
                 style: TextStyle(
                   color: colors.onSurfaceVariant,
                   fontSize: 12,

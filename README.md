@@ -2,14 +2,14 @@
 
 Smart Customer adalah prototipe sistem pemantauan pengunjung minimarket. Aplikasi Flutter menampilkan statistik dari Cloud Firestore, sedangkan program Python menggunakan YOLO dan OpenCV untuk mendeteksi orang, memperkirakan jumlah pengunjung yang masuk/keluar, serta mengirimkan data agregat ke Firestore.
 
-> **Status proyek:** branch `main` sudah memiliki dashboard, riwayat, analitik, log aktivitas, kontrol kamera, serta halaman manajemen pengguna untuk admin. Halaman manajemen pengguna memanggil Cloud Function `manageUsers` di region `asia-southeast2`; halaman tersebut baru berfungsi setelah Cloud Function berhasil di-deploy. Untuk project yang masih menggunakan Firebase **Spark**, kelola akun melalui Firebase Console. Deployment Cloud Functions memerlukan paket **Blaze** dan akun billing tertaut. Perubahan kode tetap perlu diuji di lingkungan lokal dan Firestore Rules harus di-deploy sebelum dipakai.
+> **Status proyek:** aplikasi Web dan Mobile menggunakan Firebase **Spark**. Dashboard, riwayat, analitik, log aktivitas, kontrol kamera, dan monitoring berjalan melalui Firebase Authentication, Cloud Firestore, dan Firestore Security Rules. Pengelolaan akun dilakukan melalui Firebase Console; UI aplikasi menyediakan panduan khusus admin. Proyek tidak memerlukan Cloud Functions dan tidak perlu ditingkatkan ke Blaze. Firestore Rules tetap harus di-deploy sebelum aplikasi digunakan.
 
 ## Fitur
 
 - Login pengguna melalui Firebase Authentication (Email/Password).
 - Preferensi tema mobile: Terang, Gelap, atau Otomatis mengikuti pengaturan tampilan perangkat; pilihan disimpan secara lokal.
 - Akses baca Firestore berdasarkan peran pengguna (`admin`, `operator`, atau `viewer`).
-- Halaman Manajemen Pengguna untuk admin: membuat akun, mengubah email/nama/role, mengaktifkan/menonaktifkan, dan menghapus akun melalui Cloud Function `manageUsers`.
+- Panduan Pengelolaan Pengguna untuk admin: petunjuk membuat akun di Firebase Authentication dan mengatur role/status melalui Firebase Console (kompatibel dengan Spark).
 - Dashboard pengunjung yang membaca data Firestore secara real-time.
 - Computer Vision berbasis Ultralytics YOLO, OpenCV, dan ByteTrack.
 - Penghitungan masuk, keluar, dan estimasi pengunjung di dalam toko.
@@ -38,12 +38,9 @@ Flutter Web / Mobile
   ↕
 Firebase Authentication + Firestore Rules
   (login, pembacaan data, dan otorisasi berbasis role)
-  ↕ permintaan khusus admin
-  Cloud Functions: manageUsers (region asia-southeast2)
-  ↓ Firebase Admin SDK
-  Firebase Authentication + users collection
 
-Bootstrap admin awal tetap dilakukan melalui Firebase Console. Setelah `manageUsers` dideploy pada Blaze, admin dapat mengelola akun dari aplikasi.
+Pengelolaan akun dilakukan melalui Firebase Console pada paket Spark.
+Aplikasi klien tidak memiliki izin untuk membuat akun atau mengubah dokumen role.
 ```
 
 Dokumentasi kontrak data Firestore, alur data, dan rancangan endpoint ada di
@@ -59,7 +56,6 @@ Spesifikasi endpoint konseptual tersedia di
 - Cloud Firestore
 - Firebase Admin SDK untuk Python
 - Firebase Security Rules untuk otorisasi akses Firestore
-- Cloud Functions for Firebase (manajemen akun admin; deployment memerlukan Blaze)
 - Python, Ultralytics YOLO, OpenCV, dan ByteTrack
 
 ## Struktur direktori penting
@@ -77,7 +73,7 @@ smart_customer_flutter/
 │   ├── services/
 │   ├── utils/
 │   └── main.dart
-├── functions/               # backend callable untuk manajemen pengguna (perlu Blaze untuk deploy)
+├── functions/               # kode legacy/emulator; tidak dipakai aplikasi pada Spark
 │   └── src/index.ts
 ├── test/
 ├── firebase.json
@@ -115,7 +111,7 @@ Di Firebase Console untuk proyek `smart-customer-ecc66`:
 1. Buka **Authentication → Sign-in method**.
 2. Aktifkan penyedia **Email/Password**.
 
-Aplikasi tidak menyediakan pendaftaran publik maupun halaman manajemen pengguna. Buat akun dan atur role melalui Firebase Console mengikuti bagian bootstrap di bawah.
+Aplikasi tidak menyediakan pendaftaran publik atau pengelolaan akun langsung. Gunakan panduan admin di aplikasi dan Firebase Console untuk membuat akun serta mengatur role.
 
 ### 3. Bootstrap admin dan pengelolaan akun
 
@@ -128,7 +124,7 @@ Aplikasi tidak menyediakan pendaftaran publik. Buat akun administrator pertama m
 }
 ```
 
-Bootstrap admin awal ini dilakukan melalui Firebase Console karena hanya admin yang boleh memakai endpoint manajemen pengguna.
+Bootstrap admin awal dilakukan melalui Firebase Console. Buat akun pertama melalui Authentication → Users → Add user, kemudian buat dokumen users/{UID} dengan role admin dan disabled false di Firestore.
 
 **Jika project tetap di paket Spark:** pengelolaan akun dilakukan melalui Firebase Console. Untuk setiap akun:
 
@@ -139,7 +135,7 @@ Bootstrap admin awal ini dilakukan melalui Firebase Console karena hanya admin y
 
 Untuk menonaktifkan akun, nonaktifkan akun di Authentication dan set `disabled: true` pada dokumen `users/{UID}`. Untuk menghapus akun, hapus akun di Authentication dan hapus dokumen role terkait di Firestore.
 
-**Jika project menggunakan paket Blaze dan Cloud Functions sudah dideploy:** admin dapat membuka **Pengguna** pada dashboard desktop atau **Akun → Manajemen Pengguna** pada mobile. Halaman ini mendukung daftar akun per 100 akun, pencarian pada akun yang sudah dimuat, pembuatan akun, perubahan email/nama/role, aktivasi/nonaktifkan, dan penghapusan. Backend mencegah admin menonaktifkan/menghapus akunnya sendiri serta mencegah penghapusan atau penurunan role admin terakhir.
+Di aplikasi, admin dapat membuka **Panduan Pengguna** pada Web atau **Akun → Panduan Pengelolaan Pengguna** pada Mobile. Panduan ini menjelaskan proses pengelolaan akun di Firebase Console. UI tidak mencoba memanggil Cloud Functions.
 
 ### 4. Deploy Firestore Rules
 
@@ -154,34 +150,22 @@ firebase deploy --only firestore:rules --project smart-customer-ecc66
 
 Pastikan project yang dipilih adalah `smart-customer-ecc66`. Setelah deploy berhasil, uji akses dengan akun dari setiap role: `admin`, `operator`, dan `viewer`.
 
-Firestore Rules membatasi dokumen `users` agar pengguna hanya dapat membaca dokumen role miliknya sendiri dan tidak dapat mengubah role melalui aplikasi. Pengelolaan akun oleh aplikasi dilakukan melalui Cloud Function tepercaya dengan Firebase Admin SDK, bukan dengan membuka izin tulis dokumen `users` ke client.
+Firestore Rules membatasi dokumen `users`: pengguna hanya dapat membaca dokumen role miliknya sendiri dan tidak dapat membuat, mengubah, atau menghapus dokumen role melalui aplikasi. Lakukan pengelolaan akun/role melalui Firebase Console dengan akun proyek tepercaya.
 
-### 5. Deploy Cloud Functions (opsional — perlu Blaze)
+### 5. Pengelolaan akun pada Firebase Spark
 
-Cloud Functions for Firebase memerlukan paket Blaze dengan akun Cloud Billing tertaut. Periksa paket dan estimasi biaya terlebih dahulu; no-cost tier untuk pemanggilan tidak menghilangkan kebutuhan billing untuk deployment. Lihat [Firebase Functions FAQ](https://firebase.google.com/docs/functions/faq-and-troubleshooting) dan [Firebase pricing plans](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans).
+Proyek ini tidak menggunakan Cloud Functions untuk operasional dan tidak perlu di-deploy ke Blaze. Kode di folder functions/ hanya dipertahankan untuk referensi/pengujian emulator; aplikasi Web dan Mobile tidak memanggilnya.
 
-Jika sudah siap menggunakan Blaze, jalankan dari root repository:
+Gunakan Firebase Console untuk semua perubahan akun:
 
-```powershell
-npm --prefix functions ci
-firebase deploy --only functions:manageUsers --project smart-customer-ecc66
-```
+1. Tambahkan akun melalui **Authentication → Users → Add user**.
+2. Salin UID akun tersebut.
+3. Buat dokumen users/{UID} pada Cloud Firestore.
+4. Isi field role dengan admin, operator, atau viewer, serta disabled: false.
+5. Untuk menonaktifkan akun, nonaktifkan akun di Authentication dan ubah disabled menjadi true pada dokumen Firestore.
+6. Untuk menghapus akun, hapus akun Authentication dan dokumen users/{UID} terkait.
 
-Konfigurasi Firebase akan menjalankan ESLint dan TypeScript build sebelum deployment. Pastikan proses deploy selesai dengan sukses dan fungsi `manageUsers` terlihat di Firebase Console pada region `asia-southeast2`. Setelah itu, login sebagai admin untuk menggunakan halaman Manajemen Pengguna.
-
-Sebelum deployment atau setelah mengubah kode fungsi, jalankan integration test lokal dari root repository (butuh Node.js 24 dan Java 25):
-
-```powershell
-npm --prefix functions ci
-npm --prefix functions run build
-npm --prefix firestore-tests ci
-npm --prefix firestore-tests run test:manage-users
-```
-
-Test ini menyalakan Auth, Firestore, dan Functions Emulator dengan project demo `demo-smart-customer`. Akun, password, dan data yang dibuat hanya berada di emulator; tidak menyentuh project Firebase produksi. CI menjalankan test ini bersama Firestore Rules tests.
-
-Jika project masih Spark atau fungsi belum dideploy, halaman aplikasi akan menampilkan pesan bahwa `manageUsers` belum tersedia; gunakan prosedur Firebase Console pada bagian Spark. Tidak ada fungsi yang dideploy otomatis oleh CI.
-
+Jangan memberikan hak tulis collection users kepada client. Firestore Rules harus tetap menolak perubahan role dari aplikasi. Panduan langkah demi langkah tersedia dari menu **Panduan Pengguna** di Web atau **Akun** di Mobile.
 ### 6. Mengaktifkan push notification pada iOS
 
 Dukungan iOS pada source Flutter sudah disiapkan: aplikasi meminta izin notifikasi melalui Firebase Messaging, berlangganan topic `smart_customer_alerts`, menampilkan notifikasi ketika aplikasi berada di foreground, dan mendaftarkan background message handler. Agar push benar-benar dapat diterima iPhone, konfigurasi Firebase iOS dan Apple Push Notification service (APNs) berikut tetap wajib dilakukan.
@@ -407,6 +391,6 @@ Build web lokal menghasilkan file di `build/web`; perintah ini belum memublikasi
 
 ## Status dan pekerjaan lanjutan
 
-Fitur ekspor CSV, log aktivitas, monitoring kamera, kontrol peringatan, dan halaman manajemen akun sudah tersedia di source code. **Halaman manajemen akun belum dapat beroperasi sampai `manageUsers` dideploy ke Firebase.** Pada paket Spark, gunakan Firebase Console. Firestore Rules, dependency Flutter, dan skrip Python tetap harus disiapkan pada lingkungan pengembang; uji lapangan kamera serta pemutusan/pemulihan jaringan tetap diperlukan.
+Fitur ekspor CSV, log aktivitas, monitoring kamera, kontrol peringatan, dan panduan pengelolaan akun tersedia di source code. Pengelolaan akun dilakukan melalui Firebase Console agar tetap kompatibel dengan Spark. Firestore Rules, konfigurasi Firebase, dan skrip Python tetap harus disiapkan pada lingkungan pengembang; uji lapangan kamera serta pemutusan/pemulihan jaringan tetap diperlukan.
 
 Status CI terbaru dapat diperiksa pada tab [GitHub Actions](https://github.com/akiramuh/smart-customer/actions). CI mencakup analisis dan widget test Flutter, tetapi tidak menggantikan build web lokal, deploy Firestore Rules, uji akses role, uji koneksi terputus/pemulihan, maupun validasi akurasi dan kalibrasi kamera.
