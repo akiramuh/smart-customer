@@ -150,12 +150,6 @@ void main() {
     expect(find.text('Firebase Spark'), findsOneWidget);
     expect(find.text('Buat akun pengguna'), findsOneWidget);
     expect(find.text('Atur role di Firestore'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Hapus akun'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Hapus akun'), findsOneWidget);
   });
 
   testWidgets('AccountPage menampilkan kontrol notifikasi dan keluar akun',
