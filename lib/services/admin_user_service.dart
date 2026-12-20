@@ -29,11 +29,7 @@ class AdminUserService {
 
   Future<Map<String, dynamic>> _invoke(Map<String, Object?> payload) async {
     final response = await _callable.call<Map<String, dynamic>>(payload);
-    final data = response.data;
-    if (data is! Map<String, dynamic>) {
-      throw const FormatException('Respons pengelolaan akun tidak valid.');
-    }
-    return data;
+    return response.data;
   }
 
   Future<AdminUserPage> listUsers({String? pageToken}) async {
