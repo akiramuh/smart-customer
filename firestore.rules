@@ -73,9 +73,9 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
-    // Pengguna hanya dapat membaca dokumen role miliknya sendiri.
-    // Pengelolaan akun dan perubahan role dilakukan secara manual oleh
-    // administrator tepercaya melalui Firebase Console.
+    // Client hanya dapat membaca dokumen role miliknya sendiri.
+    // Perubahan akun/role dilakukan oleh admin tepercaya melalui Cloud
+    // Functions (Admin SDK) atau Firebase Console saat bootstrap Spark.
     match /users/{userId} {
       allow get: if signedIn() && request.auth.uid == userId;
       allow list: if false;
