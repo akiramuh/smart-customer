@@ -5,6 +5,8 @@ $repoRoot = Split-Path -Parent $computerVisionDir
 $python = Join-Path $repoRoot ".venv\Scripts\python.exe"
 $entryPoint = Join-Path $computerVisionDir "count_customers.py"
 $logDir = Join-Path $computerVisionDir "logs"
+$configDir = Join-Path $env:LOCALAPPDATA "SmartCustomer"
+$argsFile = Join-Path $configDir "cv-args.txt"
 if (-not (Test-Path -LiteralPath $python)) { throw "Python virtual environment not found: $python" }
 if (-not (Test-Path -LiteralPath $entryPoint)) { throw "Entry point not found: $entryPoint" }
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -12,10 +14,12 @@ $logFile = Join-Path $logDir ("smart-customer-cv-" + (Get-Date -Format "yyyyMMdd
 Set-Location -LiteralPath $repoRoot
 "[$(Get-Date -Format o)] Starting Smart Customer CV." | Out-File $logFile -Encoding utf8
 "Python: $python" | Out-File $logFile -Append -Encoding utf8
+"Arguments file: $argsFile" | Out-File $logFile -Append -Encoding utf8
 try {
     $cvArgs = @()
-    if (-not [string]::IsNullOrWhiteSpace($env:SMART_CUSTOMER_CV_ARGS)) {
-        $cvArgs = $env:SMART_CUSTOMER_CV_ARGS -split ' (?=(?:[^"]*"[^"]*")*[^"]*$)' | ForEach-Object { $_.Trim('"') } | Where-Object { $_ -ne "" }
+    if (Test-Path -LiteralPath $argsFile) {
+        $argumentLine = Get-Content -LiteralPath $argsFile -Raw
+        $cvArgs = $argumentLine -split ' (?=(?:[^"]*"[^"]*")*[^"]*$)' | ForEach-Object { $_.Trim('"') } | Where-Object { $_ -ne "" }
     }
     & $python -u $entryPoint @cvArgs *>> $logFile
     $exitCode = $LASTEXITCODE
