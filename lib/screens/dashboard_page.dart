@@ -144,6 +144,7 @@ class _DashboardContentState extends State<_DashboardContent> {
         capacityPercent: capacityPercent,
         systemOnline: systemOnline,
         lastUpdate: _lastUpdate(stats),
+        dataFromCache: stats.fromCache,
       );
     }
 
@@ -289,6 +290,7 @@ class _DesktopDashboardContent extends StatelessWidget {
     required this.capacityPercent,
     required this.systemOnline,
     required this.lastUpdate,
+    required this.dataFromCache,
   });
 
   final CustomerStats stats;
@@ -297,6 +299,7 @@ class _DesktopDashboardContent extends StatelessWidget {
   final int capacityPercent;
   final bool systemOnline;
   final String lastUpdate;
+  final bool dataFromCache;
 
   @override
   Widget build(BuildContext context) {
@@ -446,6 +449,12 @@ class _DesktopDashboardContent extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
+        _CameraControlCard(
+          actualCameraOnline: sensorActive,
+          dataFromCache: dataFromCache,
+          dataIsStale: stale,
+        ),
+        const SizedBox(height: 12),
         _CameraMonitoringCard(
           actualCameraOnline: sensorActive,
           dataIsStale: stale,
@@ -1374,7 +1383,7 @@ class _CameraControlCardState extends State<_CameraControlCard> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              'Kendali kamera dari aplikasi mobile',
+                              'Kendali kamera dari dashboard',
                               style: TextStyle(
                                 color: colors.onSurfaceVariant,
                                 fontSize: 12,
