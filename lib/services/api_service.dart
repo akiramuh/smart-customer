@@ -29,7 +29,9 @@ class ApiService {
   /// The query requests one extra document to detect overflow. When the cap is
   /// exceeded, the stream emits [AnalyticsRangeLimitException] instead of
   /// returning incomplete metrics or an incomplete CSV export.
-  static const int maxAnalyticsRecords = 10000;
+  // Firestore allows at most 10,000 documents in a structured query.
+  // Reserve the 10,000th result as an overflow sentinel.
+  static const int maxAnalyticsRecords = 9999;
 
   Stream<List<_HistoryRecord>> _watchRecords({
     DateTime? startAt,
