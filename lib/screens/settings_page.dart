@@ -216,11 +216,18 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _confirmAndSignOut() async {
     if (_signingOut) return;
 
+    final user = FirebaseAuth.instance.currentUser;
+    final displayName = user?.displayName?.trim() ?? '';
+    final accountIdentifier = displayName.isNotEmpty
+        ? displayName
+        : (user?.email ?? 'akun ini');
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Keluar dari aplikasi?'),
-        content: const Text(
+        content: Text(
+          'Anda akan keluar dari akun $accountIdentifier. '
           'Anda harus login kembali untuk mengakses dashboard.',
         ),
         actions: [
@@ -343,19 +350,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       body: ListView(
         children: [
-          ListTile(
-            leading: const Icon(Icons.account_circle),
-            title: const Text('Profil Pengguna'),
-            subtitle: Text(
-              _role == 'admin'
-                  ? 'Peran: Administrator'
-                  : _role == 'operator'
-                      ? 'Peran: Operator'
-                      : _role == 'viewer'
-                          ? 'Peran: Viewer'
-                          : 'Peran belum dapat diverifikasi',
-            ),
-          ),
+          const _SettingsProfileCard(),
           ListTile(
             leading: const Icon(Icons.notifications_active_outlined),
             title: const Text('Peringatan Keramaian'),
@@ -455,6 +450,133 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+class _SettingsProfileCard extends StatelessWidget {
+  const _SettingsProfileCard();
+
+  String _roleLabel(Object? role) {
+    switch (role) {
+      case 'admin':
+        return 'Administrator';
+      case 'operator':
+        return 'Operator';
+      case 'viewer':
+        return 'Pengamat';
+      default:
+        return 'Role belum dapat diverifikasi';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return const SizedBox.shrink();
+
+    final colors = Theme.of(context).colorScheme;
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .snapshots(),
+      builder: (context, snapshot) {
+        final data = snapshot.data?.data();
+        final firestoreName = data?['displayName'];
+        final authName = user.displayName?.trim() ?? '';
+        final email = user.email?.trim() ?? '';
+
+        final displayName = firestoreName is String &&
+                firestoreName.trim().isNotEmpty
+            ? firestoreName.trim()
+            : authName.isNotEmpty
+                ? authName
+                : email.isNotEmpty
+                    ? email
+                    : 'Pengguna Smart Customer';
+
+        final role = snapshot.hasError
+            ? 'Role tidak dapat dimuat'
+            : snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData
+                ? 'Memuat role...'
+                : _roleLabel(data?['role']);
+
+        return Container(
+          margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: colors.outlineVariant),
+          ),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 26,
+                backgroundColor: colors.primaryContainer,
+                child: Icon(
+                  Icons.person_rounded,
+                  color: colors.onPrimaryContainer,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.onSurface,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (email.isNotEmpty && email != displayName) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.primaryContainer,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        role,
+                        style: TextStyle(
+                          color: colors.onPrimaryContainer,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

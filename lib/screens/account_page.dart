@@ -162,11 +162,18 @@ class _AccountPageState extends State<AccountPage> {
   Future<void> _confirmAndSignOut() async {
     if (_signingOut) return;
 
+    final currentUser = FirebaseAuth.instance.currentUser;
+    final displayName = currentUser?.displayName?.trim() ?? '';
+    final accountIdentifier = displayName.isNotEmpty
+        ? displayName
+        : (currentUser?.email ?? 'akun ini');
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Keluar dari akun?'),
-        content: const Text(
+        content: Text(
+          'Anda akan keluar dari akun $accountIdentifier. '
           'Anda harus login kembali untuk mengakses Smart Customer.',
         ),
         actions: [
@@ -223,50 +230,7 @@ class _AccountPageState extends State<AccountPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
         children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: BorderRadius.circular(22),
-            ),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 27,
-                  backgroundColor: colors.primaryContainer,
-                  child: Icon(
-                    Icons.person_rounded,
-                    color: colors.onPrimaryContainer,
-                    size: 30,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Akun Smart Customer',
-                        style: TextStyle(
-                          color: colors.onSurface,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Kelola preferensi dan sesi akun Anda.',
-                        style: TextStyle(
-                          color: colors.onSurfaceVariant,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          _AccountIdentityCard(user: FirebaseAuth.instance.currentUser),
           const SizedBox(height: 22),
           Padding(
             padding: const EdgeInsets.only(left: 2, bottom: 10),
@@ -515,6 +479,154 @@ class _AccountPageState extends State<AccountPage> {
                   ],
                 ),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+class _AccountIdentityCard extends StatelessWidget {
+  const _AccountIdentityCard({required this.user});
+
+  final User? user;
+
+  String _roleLabel(Object? role) {
+    switch (role) {
+      case 'admin':
+        return 'Administrator';
+      case 'operator':
+        return 'Operator';
+      case 'viewer':
+        return 'Pengamat';
+      default:
+        return 'Role belum tersedia';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentUser = user;
+
+    if (currentUser == null) {
+      return _buildCard(
+        context,
+        name: 'Tidak ada sesi login',
+        email: '',
+        role: 'Role tidak diketahui',
+      );
+    }
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(currentUser.uid)
+          .snapshots(),
+      builder: (context, snapshot) {
+        final data = snapshot.data?.data();
+        final firestoreName = data?['displayName'];
+        final authName = currentUser.displayName?.trim() ?? '';
+        final email = currentUser.email?.trim() ?? '';
+
+        final name = firestoreName is String && firestoreName.trim().isNotEmpty
+            ? firestoreName.trim()
+            : authName.isNotEmpty
+                ? authName
+                : email.isNotEmpty
+                    ? email
+                    : 'Pengguna Smart Customer';
+
+        final roleText = snapshot.hasError
+            ? 'Role tidak dapat dimuat'
+            : snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData
+                ? 'Memuat role...'
+                : _roleLabel(data?['role']);
+
+        return _buildCard(
+          context,
+          name: name,
+          email: email == name ? '' : email,
+          role: roleText,
+        );
+      },
+    );
+  }
+
+  Widget _buildCard(
+    BuildContext context, {
+    required String name,
+    required String email,
+    required String role,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 27,
+            backgroundColor: colors.primaryContainer,
+            child: Icon(
+              Icons.person_rounded,
+              color: colors.onPrimaryContainer,
+              size: 30,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.onSurface,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if (email.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    email,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.onSurfaceVariant,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    role,
+                    style: TextStyle(
+                      color: colors.onPrimaryContainer,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
