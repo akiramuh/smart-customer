@@ -2,7 +2,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import 'admin_users_page.dart';
 import '../services/app_theme_controller.dart';
 import '../services/notification_service.dart';
 
@@ -200,75 +199,6 @@ class _AccountPageState extends State<AccountPage> {
     }
   }
 
-  Widget _adminUsersEntry(BuildContext context) {
-    final User? user;
-    try {
-      user = FirebaseAuth.instance.currentUser;
-    } catch (_) {
-      // Widget tests and pre-Firebase previews have no default app instance.
-      return const SizedBox.shrink();
-    }
-    if (user == null) return const SizedBox.shrink();
-
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .snapshots(includeMetadataChanges: true),
-      builder: (context, snapshot) {
-        final document = snapshot.data;
-        final data = document?.data();
-        if (document == null ||
-            !document.exists ||
-            document.metadata.isFromCache ||
-            data?['role'] != 'admin' ||
-            data?['disabled'] == true) {
-          return const SizedBox.shrink();
-        }
-
-        final colors = Theme.of(context).colorScheme;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Material(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(18),
-            child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 6,
-              ),
-              leading: Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  Icons.manage_accounts_rounded,
-                  color: colors.onPrimaryContainer,
-                ),
-              ),
-              title: const Text(
-                'Panduan Pengelolaan Pengguna',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              subtitle: const Text('Kelola akun melalui Firebase Console (Spark)'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const AdminUsersPage(),
-                  ),
-                );
-              },
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   void _showSnack(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -337,7 +267,6 @@ class _AccountPageState extends State<AccountPage> {
               ],
             ),
           ),
-          _adminUsersEntry(context),
           const SizedBox(height: 22),
           Padding(
             padding: const EdgeInsets.only(left: 2, bottom: 10),
