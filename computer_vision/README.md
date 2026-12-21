@@ -178,6 +178,62 @@ Lihat seluruh opsi melalui:
 python .\computer_vision\count_customers.py --help
 ```
 
+## Menjalankan otomatis dengan Windows Task Scheduler
+
+Untuk komputer operasional yang memakai webcam/USB camera, gunakan Task Scheduler
+dengan **At log on** (bukan Windows Service). Task berjalan pada sesi pengguna Windows
+agar akses kamera lebih kompatibel. Komputer harus sudah login; task ini tidak berjalan
+sebelum pengguna masuk ke Windows.
+
+### Persiapan
+
+1. Pastikan `.venv` sudah dibuat dan dependency terpasang sesuai bagian Persiapan.
+2. Jalankan Computer Vision sekali secara manual untuk memastikan kamera dan Firebase berfungsi.
+3. Pastikan service-account JSON tersedia di luar repository, misalnya
+   `$HOME\firebase-keys\smart-customer-ecc66-service-account.json`.
+4. Pull branch yang berisi skrip Task Scheduler, lalu buka PowerShell dari root repository.
+
+### Instalasi task
+
+Jalankan perintah berikut dari root repository (sesuaikan lokasi file kredensial bila berbeda):
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\computer_vision\install_task_scheduler.ps1 -CredentialsPath "$HOME\firebase-keys\smart-customer-ecc66-service-account.json"
+```
+
+Installer membuat task **Smart Customer Computer Vision**, mengaturnya berjalan saat
+pengguna Windows saat ini login, lalu langsung memulainya. Parameter default adalah
+project `smart-customer-ecc66` dan camera ID `minimarket-main`. Task dijalankan dengan
+akun Windows pengguna saat ini, bukan sebagai SYSTEM.
+
+Skrip launcher menggunakan Python dari `.venv\Scripts\python.exe`, menjalankan mode
+headless, dan menulis log ke `computer_vision\logs\`. File konfigurasi lokal yang
+berisi path kredensial disimpan di `%LOCALAPPDATA%\SmartCustomer\cv-args.txt`;
+service-account JSON tetap berada di luar repository. Jangan commit file kredensial,
+log, atau konfigurasi lokal.
+
+### Memeriksa, menghentikan, dan menghapus
+
+- Buka **Task Scheduler → Task Scheduler Library → Smart Customer Computer Vision**.
+- Periksa status **Last Run Result** dan log terbaru di `computer_vision\logs\`.
+- Untuk menghentikan sementara: klik kanan task → **End**. Menjalankannya lagi: klik kanan → **Run**.
+- Untuk menghapus task dan konfigurasi lokal:
+
+```powershell
+.\computer_vision\uninstall_task_scheduler.ps1
+```
+
+Task Scheduler hanya menjalankan proses Python; proses tersebut harus tetap hidup agar
+dapat menerima perintah ON/OFF dari Firestore. Saat kamera di-OFF-kan dari aplikasi,
+proses Python tetap berjalan dan melepas perangkat kamera. Jangan pilih **End** jika
+ingin kontrol ON/OFF dari aplikasi tetap berfungsi.
+
+**Catatan:** task berjalan saat pengguna login dan dapat mengakses webcam pada sesi
+tersebut. Jika pengguna logout, komputer sleep, atau komputer mati, proses tidak dapat
+menghitung pengunjung. Pastikan pengaturan daya Windows tidak membuat komputer sleep
+selama jam operasional. Setelah restart, pengguna perlu login agar task dimulai lagi.
+
 ## Zona waktu operasional
 
 Seluruh dateKey dan reset akumulasi harian Computer Vision menggunakan zona waktu
