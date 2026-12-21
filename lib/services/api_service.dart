@@ -102,14 +102,32 @@ class ApiService {
   Future<CustomerHistoryPage> fetchHistoryPage({
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
     int pageSize = 10,
+    DateTime? startAt,
+    DateTime? endBefore,
   }) async {
     if (pageSize < 1 || pageSize > 20) {
       throw ArgumentError.value(pageSize, 'pageSize', 'Must be between 1 and 20.');
     }
 
-    Query<Map<String, dynamic>> query = _collection
-        .orderBy('timestamp', descending: true)
-        .limit(pageSize + 1);
+    Query<Map<String, dynamic>> buildRangeQuery() {
+      var rangeQuery = _collection.orderBy('timestamp', descending: true);
+      if (startAt != null) {
+        rangeQuery = rangeQuery.where(
+          'timestamp',
+          isGreaterThanOrEqualTo: Timestamp.fromDate(startAt),
+        );
+      }
+      if (endBefore != null) {
+        rangeQuery = rangeQuery.where(
+          'timestamp',
+          isLessThan: Timestamp.fromDate(endBefore),
+        );
+      }
+      return rangeQuery;
+    }
+
+    Query<Map<String, dynamic>> query = buildRangeQuery();
+    query = query.limit(pageSize + 1);
     if (startAfter != null) {
       query = query.startAfterDocument(startAfter);
     }
@@ -138,16 +156,14 @@ class ApiService {
         break;
       }
 
-      query = _collection
-          .orderBy('timestamp', descending: true)
+      query = buildRangeQuery()
           .startAfterDocument(lastScanned!)
           .limit(pageSize + 1);
     }
 
     var hasMore = hasMoreInBatch;
     if (!hasMore && lastScanned != null) {
-      final next = await _collection
-          .orderBy('timestamp', descending: true)
+      final next = await buildRangeQuery()
           .startAfterDocument(lastScanned)
           .limit(1)
           .get();

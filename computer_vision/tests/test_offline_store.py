@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 from computer_vision.offline_store import OfflineStore
@@ -124,12 +125,19 @@ class OfflineStoreTests(unittest.TestCase):
             migrated.close()
 
     def test_command_cache_survives_restart(self):
+        updated_at = datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc)
         self.store.set_setting(
-            "minimarket-main", "last_commands", {"cameraEnabled": False, "maxCapacity": 55}
+            "minimarket-main",
+            "last_commands",
+            {"cameraEnabled": False, "maxCapacity": 55, "updatedAt": updated_at},
         )
         self.assertEqual(
             self.store.get_setting("minimarket-main", "last_commands"),
-            {"cameraEnabled": False, "maxCapacity": 55},
+            {
+                "cameraEnabled": False,
+                "maxCapacity": 55,
+                "updatedAt": updated_at.isoformat(),
+            },
         )
 
 

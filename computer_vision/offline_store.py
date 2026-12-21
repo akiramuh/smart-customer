@@ -9,8 +9,15 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+
+def _json_default(value: Any) -> str:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
 class OfflineStore:
@@ -211,7 +218,7 @@ class OfflineStore:
                    VALUES (?, ?, ?)
                    ON CONFLICT(camera_id, setting_key)
                    DO UPDATE SET value_json=excluded.value_json""",
-                (camera_id, key, json.dumps(value, ensure_ascii=False)),
+                (camera_id, key, json.dumps(value, ensure_ascii=False, default=_json_default)),
             )
 
     def get_setting(self, camera_id: str, key: str, default: Any = None) -> Any:

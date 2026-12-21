@@ -5,6 +5,48 @@ import '../models/customer_event.dart';
 import '../services/api_service.dart';
 import '../utils/csv_export.dart';
 
+enum _HistoryDateFilter {
+  today,
+  yesterday,
+  all;
+
+  String get label {
+    switch (this) {
+      case _HistoryDateFilter.today:
+        return 'Hari Ini';
+      case _HistoryDateFilter.yesterday:
+        return 'Kemarin';
+      case _HistoryDateFilter.all:
+        return 'Semua';
+    }
+  }
+
+  DateTime? get startAt {
+    final now = DateTime.now();
+    switch (this) {
+      case _HistoryDateFilter.today:
+        return DateTime(now.year, now.month, now.day);
+      case _HistoryDateFilter.yesterday:
+        final yesterday = now.subtract(const Duration(days: 1));
+        return DateTime(yesterday.year, yesterday.month, yesterday.day);
+      case _HistoryDateFilter.all:
+        return null;
+    }
+  }
+
+  DateTime? get endBefore {
+    final now = DateTime.now();
+    switch (this) {
+      case _HistoryDateFilter.today:
+        return DateTime(now.year, now.month, now.day + 1);
+      case _HistoryDateFilter.yesterday:
+        return DateTime(now.year, now.month, now.day);
+      case _HistoryDateFilter.all:
+        return null;
+    }
+  }
+}
+
 class HistoryPage extends StatefulWidget {
   const HistoryPage({super.key});
 
@@ -14,6 +56,8 @@ class HistoryPage extends StatefulWidget {
 
 class _HistoryPageState extends State<HistoryPage> {
   static const int _pageSize = 10;
+
+  _HistoryDateFilter _selectedDateFilter = _HistoryDateFilter.all;
 
   final ApiService _api = ApiService();
   final List<DocumentSnapshot<Map<String, dynamic>>?> _pageStarts = [null];
@@ -45,6 +89,8 @@ class _HistoryPageState extends State<HistoryPage> {
       final page = await _api.fetchHistoryPage(
         startAfter: startAfter,
         pageSize: _pageSize,
+        startAt: _selectedDateFilter.startAt,
+        endBefore: _selectedDateFilter.endBefore,
       );
       if (!mounted) return;
 
@@ -83,6 +129,21 @@ class _HistoryPageState extends State<HistoryPage> {
       startAfter: _pageStarts[_pageIndex - 1],
       previousPage: true,
     );
+  }
+
+  void _changeDateFilter(_HistoryDateFilter filter) {
+    if (_selectedDateFilter == filter || _loading) return;
+    setState(() {
+      _selectedDateFilter = filter;
+      _pageStarts
+        ..clear()
+        ..add(null);
+      _pageIndex = 0;
+      _records = const [];
+      _nextCursor = null;
+      _hasNextPage = false;
+    });
+    _loadPage(startAfter: null);
   }
 
   String _formatDate(DateTime value) {
@@ -151,33 +212,56 @@ class _HistoryPageState extends State<HistoryPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Data Aktivitas Pengunjung',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                        ),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Data Aktivitas Pengunjung',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'Data terbaru ditampilkan terlebih dahulu.',
+                            style: TextStyle(
+                              color: Color(0xFF667085),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
                       ),
-                      SizedBox(height: 4),
-                      Text(
-                        'Data terbaru ditampilkan terlebih dahulu.',
-                        style: TextStyle(color: Color(0xFF667085), fontSize: 12),
-                      ),
-                    ],
-                  ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _records.isEmpty || _loading
+                          ? null
+                          : _exportCurrentPage,
+                      icon: const Icon(Icons.download_rounded, size: 18),
+                      label: const Text('Ekspor CSV'),
+                    ),
+                  ],
                 ),
-                OutlinedButton.icon(
-                  onPressed: _records.isEmpty || _loading
-                      ? null
-                      : _exportCurrentPage,
-                  icon: const Icon(Icons.download_rounded, size: 18),
-                  label: const Text('Ekspor CSV'),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final filter in _HistoryDateFilter.values)
+                      ChoiceChip(
+                        label: Text(filter.label),
+                        selected: _selectedDateFilter == filter,
+                        onSelected: (selected) {
+                          if (selected) _changeDateFilter(filter);
+                        },
+                      ),
+                  ],
                 ),
               ],
             ),
