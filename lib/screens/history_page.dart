@@ -24,6 +24,7 @@ class _HistoryPageState extends State<HistoryPage> {
   bool _loading = true;
   String? _error;
   int _pageIndex = 0;
+  bool _newestFirst = true;
 
   @override
   void initState() {
@@ -35,6 +36,7 @@ class _HistoryPageState extends State<HistoryPage> {
     required DocumentSnapshot<Map<String, dynamic>>? startAfter,
     bool addPageStart = false,
     bool previousPage = false,
+    bool resetPage = false,
   }) async {
     setState(() {
       _loading = true;
@@ -45,6 +47,7 @@ class _HistoryPageState extends State<HistoryPage> {
       final page = await _api.fetchHistoryPage(
         startAfter: startAfter,
         pageSize: _pageSize,
+        newestFirst: _newestFirst,
       );
       if (!mounted) return;
 
@@ -59,6 +62,12 @@ class _HistoryPageState extends State<HistoryPage> {
           _pageIndex++;
         } else if (previousPage && _pageIndex > 0) {
           _pageIndex--;
+        }
+        if (resetPage) {
+          _pageIndex = 0;
+          _pageStarts
+            ..clear()
+            ..add(null);
         }
       });
     } catch (error) {
@@ -79,10 +88,18 @@ class _HistoryPageState extends State<HistoryPage> {
 
   void _previousPage() {
     if (_loading || _pageIndex == 0) return;
-    _loadPage(
-      startAfter: _pageStarts[_pageIndex - 1],
-      previousPage: true,
-    );
+    _loadPage(startAfter: _pageStarts[_pageIndex - 1], previousPage: true);
+  }
+
+  void _changeSortOrder(bool newestFirst) {
+    if (_loading || newestFirst == _newestFirst) return;
+    setState(() {
+      _newestFirst = newestFirst;
+      _records = const [];
+      _nextCursor = null;
+      _hasNextPage = false;
+    });
+    _loadPage(startAfter: null, resetPage: true);
   }
 
   String _formatDate(DateTime value) {
@@ -111,21 +128,30 @@ class _HistoryPageState extends State<HistoryPage> {
     if (_records.isEmpty) return;
 
     final rows = <List<Object?>>[
-      ['Waktu', 'Jumlah pengunjung di dalam', 'Kapasitas maksimum', 'Kepadatan'],
-      ..._records.map((record) => <Object?>[
-            record.timestamp == null
-                ? record.time
-                : _formatDate(record.timestamp!),
-            record.customersInside,
-            record.maxCapacity,
-            record.densityStatus,
-          ]),
+      [
+        'Waktu',
+        'Jumlah pengunjung di dalam',
+        'Kapasitas maksimum',
+        'Kepadatan',
+      ],
+      ..._records.map(
+        (record) => <Object?>[
+          record.timestamp == null
+              ? record.time
+              : _formatDate(record.timestamp!),
+          record.customersInside,
+          record.maxCapacity,
+          record.densityStatus,
+        ],
+      ),
     ];
 
     downloadCsv('smart-customer-riwayat-halaman-${_pageIndex + 1}.csv', rows);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Ekspor ${_records.length} baris pada halaman ini dimulai.'),
+        content: Text(
+          'Ekspor ${_records.length} baris pada halaman ini dimulai.',
+        ),
       ),
     );
   }
@@ -153,7 +179,7 @@ class _HistoryPageState extends State<HistoryPage> {
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -166,12 +192,65 @@ class _HistoryPageState extends State<HistoryPage> {
                       ),
                       SizedBox(height: 4),
                       Text(
-                        'Data terbaru ditampilkan terlebih dahulu.',
-                        style: TextStyle(color: Color(0xFF667085), fontSize: 12),
+                        _newestFirst
+                            ? 'Data terbaru ditampilkan terlebih dahulu.'
+                            : 'Data terlama ditampilkan terlebih dahulu.',
+                        style: TextStyle(
+                          color: Color(0xFF667085),
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
                 ),
+                PopupMenuButton<bool>(
+                  tooltip: 'Urutkan riwayat',
+                  enabled: !_loading,
+                  onSelected: _changeSortOrder,
+                  itemBuilder: (context) => [
+                    PopupMenuItem<bool>(
+                      value: true,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.south_rounded,
+                            size: 18,
+                            color: _newestFirst
+                                ? Theme.of(context).colorScheme.primary
+                                : null,
+                          ),
+                          const SizedBox(width: 8),
+                          const Text('Terbaru'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<bool>(
+                      value: false,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.north_rounded,
+                            size: 18,
+                            color: !_newestFirst
+                                ? Theme.of(context).colorScheme.primary
+                                : null,
+                          ),
+                          const SizedBox(width: 8),
+                          const Text('Terlama'),
+                        ],
+                      ),
+                    ),
+                  ],
+                  child: OutlinedButton.icon(
+                    onPressed: null,
+                    icon: Icon(
+                      _newestFirst ? Icons.south_rounded : Icons.north_rounded,
+                      size: 18,
+                    ),
+                    label: Text(_newestFirst ? 'Terbaru' : 'Terlama'),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 OutlinedButton.icon(
                   onPressed: _records.isEmpty || _loading
                       ? null
@@ -186,127 +265,126 @@ class _HistoryPageState extends State<HistoryPage> {
             child: _loading && _records.isEmpty
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(_error!, textAlign: TextAlign.center),
-                              const SizedBox(height: 12),
-                              FilledButton.icon(
-                                onPressed: () => _loadPage(
-                                  startAfter: _pageStarts[_pageIndex],
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_error!, textAlign: TextAlign.center),
+                          const SizedBox(height: 12),
+                          FilledButton.icon(
+                            onPressed: () =>
+                                _loadPage(startAfter: _pageStarts[_pageIndex]),
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Coba lagi'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : _records.isEmpty
+                ? const Center(
+                    child: Text('Belum ada data riwayat pengunjung.'),
+                  )
+                : Stack(
+                    children: [
+                      SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                        scrollDirection: Axis.horizontal,
+                        child: SingleChildScrollView(
+                          child: DataTable(
+                            headingRowColor: WidgetStateProperty.all(
+                              const Color(0xFFF2F4F7),
+                            ),
+                            columnSpacing: 34,
+                            horizontalMargin: 16,
+                            columns: const [
+                              DataColumn(
+                                label: Text(
+                                  'Waktu',
+                                  style: TextStyle(fontWeight: FontWeight.w800),
                                 ),
-                                icon: const Icon(Icons.refresh),
-                                label: const Text('Coba lagi'),
+                              ),
+                              DataColumn(
+                                label: Text(
+                                  'Pengunjung',
+                                  style: TextStyle(fontWeight: FontWeight.w800),
+                                ),
+                                numeric: true,
+                              ),
+                              DataColumn(
+                                label: Text(
+                                  'Kapasitas',
+                                  style: TextStyle(fontWeight: FontWeight.w800),
+                                ),
+                                numeric: true,
+                              ),
+                              DataColumn(
+                                label: Text(
+                                  'Kepadatan',
+                                  style: TextStyle(fontWeight: FontWeight.w800),
+                                ),
                               ),
                             ],
+                            rows: _records.map((record) {
+                              final color = _statusColor(record.densityStatus);
+                              return DataRow(
+                                cells: [
+                                  DataCell(
+                                    Text(
+                                      record.timestamp == null
+                                          ? record.time
+                                          : _formatDate(record.timestamp!),
+                                    ),
+                                  ),
+                                  DataCell(
+                                    Text(
+                                      record.customersInside.toString(),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  DataCell(Text(record.maxCapacity.toString())),
+                                  DataCell(
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: color.withValues(alpha: 0.10),
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: Text(
+                                        record.densityStatus,
+                                        style: TextStyle(
+                                          color: color,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }).toList(),
                           ),
                         ),
-                      )
-                    : _records.isEmpty
-                        ? const Center(
-                            child: Text('Belum ada data riwayat pengunjung.'),
-                          )
-                        : Stack(
-                            children: [
-                              SingleChildScrollView(
-                                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-                                scrollDirection: Axis.horizontal,
-                                child: SingleChildScrollView(
-                                  child: DataTable(
-                                    headingRowColor: WidgetStateProperty.all(
-                                      const Color(0xFFF2F4F7),
-                                    ),
-                                    columnSpacing: 34,
-                                    horizontalMargin: 16,
-                                    columns: const [
-                                      DataColumn(
-                                        label: Text(
-                                          'Waktu',
-                                          style: TextStyle(fontWeight: FontWeight.w800),
-                                        ),
-                                      ),
-                                      DataColumn(
-                                        label: Text(
-                                          'Pengunjung',
-                                          style: TextStyle(fontWeight: FontWeight.w800),
-                                        ),
-                                        numeric: true,
-                                      ),
-                                      DataColumn(
-                                        label: Text(
-                                          'Kapasitas',
-                                          style: TextStyle(fontWeight: FontWeight.w800),
-                                        ),
-                                        numeric: true,
-                                      ),
-                                      DataColumn(
-                                        label: Text(
-                                          'Kepadatan',
-                                          style: TextStyle(fontWeight: FontWeight.w800),
-                                        ),
-                                      ),
-                                    ],
-                                    rows: _records.map((record) {
-                                      final color = _statusColor(record.densityStatus);
-                                      return DataRow(
-                                        cells: [
-                                          DataCell(
-                                            Text(
-                                              record.timestamp == null
-                                                  ? record.time
-                                                  : _formatDate(record.timestamp!),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            Text(
-                                              record.customersInside.toString(),
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                          ),
-                                          DataCell(Text(record.maxCapacity.toString())),
-                                          DataCell(
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 6,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: color.withValues(alpha: 0.10),
-                                                borderRadius: BorderRadius.circular(20),
-                                              ),
-                                              child: Text(
-                                                record.densityStatus,
-                                                style: TextStyle(
-                                                  color: color,
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize: 11,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      );
-                                    }).toList(),
-                                  ),
-                                ),
-                              ),
-                              if (_loading)
-                                const Positioned(
-                                  top: 8,
-                                  right: 24,
-                                  child: SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
-                                  ),
-                                ),
-                            ],
+                      ),
+                      if (_loading)
+                        const Positioned(
+                          top: 8,
+                          right: 24,
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           ),
+                        ),
+                    ],
+                  ),
           ),
           Container(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),

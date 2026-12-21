@@ -11,7 +11,7 @@ import '../models/customer_stats.dart';
 /// are accepted for backwards compatibility.
 class ApiService {
   ApiService({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
 
@@ -35,8 +35,10 @@ class ApiService {
     DateTime? startAt,
     DateTime? endBefore,
   }) {
-    Query<Map<String, dynamic>> query =
-        _collection.orderBy('timestamp', descending: true);
+    Query<Map<String, dynamic>> query = _collection.orderBy(
+      'timestamp',
+      descending: true,
+    );
 
     if (startAt != null) {
       query = query.where(
@@ -76,8 +78,9 @@ class ApiService {
         final timestamp = _readTime(data['timestamp']);
         if (timestamp == null) continue;
 
-        final visitors =
-            _readInt(data['jumlahDiDalam']).clamp(0, 1000000).toInt();
+        final visitors = _readInt(data['jumlahDiDalam'])
+            .clamp(0, 1000000)
+            .toInt();
         final capacity = _readInt(data['maxCapacity']);
         final safeCapacity = capacity > 0 ? capacity : 40;
 
@@ -86,8 +89,10 @@ class ApiService {
             timestamp: timestamp.toLocal(),
             customersInside: visitors,
             maxCapacity: safeCapacity,
-            densityStatus:
-                CustomerStats.densityStatusFor(visitors, safeCapacity),
+            densityStatus: CustomerStats.densityStatusFor(
+              visitors,
+              safeCapacity,
+            ),
           ),
         );
       }
@@ -102,13 +107,18 @@ class ApiService {
   Future<CustomerHistoryPage> fetchHistoryPage({
     DocumentSnapshot<Map<String, dynamic>>? startAfter,
     int pageSize = 10,
+    bool newestFirst = true,
   }) async {
     if (pageSize < 1 || pageSize > 20) {
-      throw ArgumentError.value(pageSize, 'pageSize', 'Must be between 1 and 20.');
+      throw ArgumentError.value(
+        pageSize,
+        'pageSize',
+        'Must be between 1 and 20.',
+      );
     }
 
     Query<Map<String, dynamic>> query = _collection
-        .orderBy('timestamp', descending: true)
+        .orderBy('timestamp', descending: newestFirst)
         .limit(pageSize + 1);
     if (startAfter != null) {
       query = query.startAfterDocument(startAfter);
@@ -139,7 +149,7 @@ class ApiService {
       }
 
       query = _collection
-          .orderBy('timestamp', descending: true)
+          .orderBy('timestamp', descending: newestFirst)
           .startAfterDocument(lastScanned!)
           .limit(pageSize + 1);
     }
@@ -147,7 +157,7 @@ class ApiService {
     var hasMore = hasMoreInBatch;
     if (!hasMore && lastScanned != null) {
       final next = await _collection
-          .orderBy('timestamp', descending: true)
+          .orderBy('timestamp', descending: newestFirst)
           .startAfterDocument(lastScanned)
           .limit(1)
           .get();
@@ -213,7 +223,10 @@ class ApiService {
     DateTime? startAt,
     DateTime? endBefore,
   }) {
-    return _watchRecords(startAt: startAt, endBefore: endBefore).map(_summarize);
+    return _watchRecords(
+      startAt: startAt,
+      endBefore: endBefore,
+    ).map(_summarize);
   }
 
   // Kept as Future methods for compatibility with any existing callers.
@@ -271,9 +284,9 @@ class ApiService {
     // rather than selecting the hour of a single possibly noisy sample.
     final valuesByHour = <int, List<int>>{};
     for (final record in records) {
-      valuesByHour.putIfAbsent(record.timestamp.hour, () => <int>[]).add(
-            record.customersInside,
-          );
+      valuesByHour
+          .putIfAbsent(record.timestamp.hour, () => <int>[])
+          .add(record.customersInside);
     }
 
     var busiestHour = valuesByHour.keys.first;

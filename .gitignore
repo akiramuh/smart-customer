@@ -69,3 +69,5 @@ ui-debug.log
 *service-account*.json
 *serviceAccount*.json
 serviceAccountKey.json
+
+firebase-key/

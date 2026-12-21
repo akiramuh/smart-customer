@@ -30,6 +30,14 @@ class OfflineStore:
         self.connection.execute("PRAGMA foreign_keys=ON")
         self._create_schema()
 
+    @staticmethod
+    def _json_default(obj: Any) -> Any:
+        if hasattr(obj, "to_datetime"):
+            return obj.to_datetime().isoformat()
+        if hasattr(obj, "isoformat"):
+            return obj.isoformat()
+        raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
     def _create_schema(self) -> None:
         with self.connection:
             self.connection.executescript(
@@ -167,7 +175,12 @@ class OfflineStore:
                     document_id,
                     camera_id,
                     int(created_at_ms),
-                    json.dumps(payload, separators=(",", ":"), ensure_ascii=False),
+                    json.dumps(
+                        payload,
+                        separators=(",", ":"),
+                        ensure_ascii=False,
+                        default=self._json_default,
+                    ),
                 ),
             )
         return document_id
@@ -211,7 +224,11 @@ class OfflineStore:
                    VALUES (?, ?, ?)
                    ON CONFLICT(camera_id, setting_key)
                    DO UPDATE SET value_json=excluded.value_json""",
-                (camera_id, key, json.dumps(value, ensure_ascii=False)),
+                (
+                    camera_id,
+                    key,
+                    json.dumps(value, ensure_ascii=False, default=self._json_default),
+                ),
             )
 
     def get_setting(self, camera_id: str, key: str, default: Any = None) -> Any:
