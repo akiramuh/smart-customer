@@ -16,7 +16,10 @@ if (-not (Test-Path -LiteralPath $python)) { throw "Virtual environment not foun
 # Only the path is stored; the service-account JSON remains outside Git.
 $q = [char]34
 $cvArgs = "--credentials $q$credentials$q --project-id $q$ProjectId$q --camera-id $q$CameraId$q"
-[Environment]::SetEnvironmentVariable("SMART_CUSTOMER_CV_ARGS", $cvArgs, "User")
+$configDir = Join-Path $env:LOCALAPPDATA "SmartCustomer"
+New-Item -ItemType Directory -Force -Path $configDir | Out-Null
+$argsFile = Join-Path $configDir "cv-args.txt"
+Set-Content -LiteralPath $argsFile -Value $cvArgs -Encoding UTF8
 $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File $q$launcher$q"
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $currentUser
