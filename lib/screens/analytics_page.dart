@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../models/customer_event.dart';
@@ -131,6 +132,30 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
       '${value.month.toString().padLeft(2, '0')}/'
       '${value.year}';
 
+  String _readableError(Object? error) {
+    if (error is FirebaseException) {
+      switch (error.code) {
+        case 'permission-denied':
+          return 'Akses Firestore ditolak. Pastikan akun memiliki dokumen users/{UID}, role admin/operator/viewer, dan disabled bernilai false atau tidak ada.';
+        case 'failed-precondition':
+          return 'Firestore meminta konfigurasi indeks atau prasyarat query. Periksa detail teknis di bawah.';
+        case 'unavailable':
+          return 'Firestore sedang tidak tersedia. Periksa koneksi internet lalu coba lagi.';
+        case 'unauthenticated':
+          return 'Sesi login tidak valid. Silakan keluar lalu login kembali.';
+        default:
+          return 'Firestore mengembalikan error: ${error.code}.';
+      }
+    }
+    return 'Terjadi kesalahan saat membaca data analitik.';
+  }
+
+  void _retryLoading() {
+    setState(() {
+      _historyStream = _streamForRange(_range);
+    });
+  }
+
   void _export(List<CustomerEvent> records) {
     final rows = <List<Object?>>[
       ['Waktu', 'Jumlah pengunjung di dalam', 'Kapasitas maksimum', 'Kepadatan'],
@@ -164,50 +189,83 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snapshot.hasError) {
+            final error = snapshot.error;
             final exceedsRangeLimit =
-                snapshot.error is AnalyticsRangeLimitException;
+                error is AnalyticsRangeLimitException;
+            final technicalDetails = error is FirebaseException
+                ? '${error.code}: ${error.message ?? 'Tidak ada detail dari Firebase.'}'
+                : error.toString();
+
             return Center(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      exceedsRangeLimit
-                          ? Icons.filter_alt_off_rounded
-                          : Icons.cloud_off_rounded,
-                      size: 42,
-                      color: Colors.grey,
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      exceedsRangeLimit
-                          ? 'Rentang data terlalu luas'
-                          : 'Gagal memuat analitik',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      exceedsRangeLimit
-                          ? 'Periode ini melebihi batas '
-                              '${ApiService.maxAnalyticsRecords} dokumen per '
-                              'permintaan. Data tidak ditampilkan sebagian '
-                              'agar ringkasan dan ekspor tetap akurat. '
-                              'Perkecil rentang tanggal lalu coba lagi.'
-                          : 'Gagal memuat analitik dari Firestore. '
-                              'Periksa koneksi dan izin akses.',
-                      textAlign: TextAlign.center,
-                    ),
-                    if (exceedsRangeLimit) ...[
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        exceedsRangeLimit
+                            ? Icons.filter_alt_off_rounded
+                            : Icons.cloud_off_rounded,
+                        size: 42,
+                        color: Colors.grey,
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        exceedsRangeLimit
+                            ? 'Rentang data terlalu luas'
+                            : 'Gagal memuat analitik',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        exceedsRangeLimit
+                            ? 'Periode ini melebihi batas '
+                                '${ApiService.maxAnalyticsRecords} dokumen per '
+                                'permintaan. Perkecil rentang tanggal lalu coba lagi.'
+                            : _readableError(error),
+                        textAlign: TextAlign.center,
+                      ),
+                      if (!exceedsRangeLimit) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: SelectableText(
+                            technicalDetails,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 16),
-                      OutlinedButton.icon(
-                        onPressed: _pickRange,
-                        icon: const Icon(Icons.date_range_rounded),
-                        label: const Text('Perkecil rentang tanggal'),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: _retryLoading,
+                            icon: const Icon(Icons.refresh_rounded),
+                            label: const Text('Coba lagi'),
+                          ),
+                          if (exceedsRangeLimit)
+                            FilledButton.icon(
+                              onPressed: _pickRange,
+                              icon: const Icon(Icons.date_range_rounded),
+                              label: const Text('Perkecil rentang tanggal'),
+                            ),
+                        ],
                       ),
                     ],
-                  ],
+                  ),
                 ),
               ),
             );
