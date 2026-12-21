@@ -3,7 +3,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import 'account_page.dart';
-import 'admin_users_page.dart';
 import 'analytics_page.dart';
 import 'dashboard_page.dart';
 import 'history_page.dart';
@@ -57,13 +56,6 @@ class _MainNavigationState extends State<MainNavigation> {
             label: 'Log Aktivitas',
             icon: Icons.history_toggle_off_rounded,
             selectedIcon: Icons.history_rounded,
-          ),
-        if (isAdmin)
-          _DesktopNavigationItem(
-            page: const AdminUsersPage(),
-            label: 'Panduan Pengguna',
-            icon: Icons.manage_accounts_outlined,
-            selectedIcon: Icons.manage_accounts_rounded,
           ),
       ];
 
@@ -207,17 +199,6 @@ class _MainNavigationState extends State<MainNavigation> {
                                 label: Text(item.label),
                               ),
                           ],
-                        ),
-                      ),
-                      Divider(height: 1, color: colors.outlineVariant),
-                      Padding(
-                        padding: const EdgeInsets.all(18),
-                        child: Text(
-                          'Smart Customer · Firebase Spark',
-                          style: TextStyle(
-                            color: colors.onSurfaceVariant,
-                            fontSize: 10,
-                          ),
                         ),
                       ),
                     ],
