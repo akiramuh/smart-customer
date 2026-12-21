@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/realtime_service.dart';
+import 'visitor_change_indicator.dart';
 
 class CustomerChart extends StatelessWidget {
   const CustomerChart({super.key, this.maxValue = 40});
@@ -170,6 +171,13 @@ class CustomerChart extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              VisitorChangeIndicator(
+                currentValue: points.last.visitors,
+                previousValue: points.length >= 2
+                    ? points[points.length - 2].visitors
+                    : null,
               ),
               const SizedBox(height: 14),
               Container(

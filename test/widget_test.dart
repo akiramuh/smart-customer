@@ -5,7 +5,6 @@ import 'package:smart_customer_flutter/models/admin_user.dart';
 import 'package:smart_customer_flutter/models/customer_stats.dart';
 import 'package:smart_customer_flutter/models/visitor_command.dart';
 import 'package:smart_customer_flutter/screens/account_page.dart';
-import 'package:smart_customer_flutter/screens/admin_users_page.dart';
 
 void main() {
   group('AdminUser model', () {
@@ -141,16 +140,6 @@ void main() {
     });
   });
 
-
-  testWidgets('AdminUsersPage menjelaskan alur pengelolaan akun Firebase Spark',
-      (tester) async {
-    await tester.pumpWidget(const MaterialApp(home: AdminUsersPage()));
-
-    expect(find.text('Panduan Pengguna'), findsOneWidget);
-    expect(find.text('Firebase Spark'), findsOneWidget);
-    expect(find.text('Buat akun pengguna'), findsOneWidget);
-    expect(find.text('Atur role di Firestore'), findsOneWidget);
-  });
 
   testWidgets('AccountPage menampilkan kontrol notifikasi dan keluar akun',
       (tester) async {

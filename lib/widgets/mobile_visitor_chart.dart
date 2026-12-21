@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../services/realtime_service.dart';
+import 'visitor_change_indicator.dart';
 
 /// Ringkasan tren pengunjung yang ringkas untuk layar mobile/tablet.
 class MobileVisitorChart extends StatelessWidget {
@@ -152,6 +153,13 @@ class MobileVisitorChart extends StatelessWidget {
                   metric('Puncak', highest.toStringAsFixed(0)),
                   metric('Rata-rata', average.toStringAsFixed(1)),
                 ],
+              ),
+              const SizedBox(height: 12),
+              VisitorChangeIndicator(
+                currentValue: points.last.visitors,
+                previousValue: points.length >= 2
+                    ? points[points.length - 2].visitors
+                    : null,
               ),
               const SizedBox(height: 10),
               SizedBox(
