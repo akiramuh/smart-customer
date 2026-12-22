@@ -116,8 +116,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--entry-direction",
         choices=("negative-to-positive", "positive-to-negative"),
-        default="negative-to-positive",
-        help="Which side transition means IN. Reverse this after checking the preview.",
+        default="positive-to-negative",
+        help="Which side transition means IN for the current doorway camera orientation.",
     )
     parser.add_argument(
         "--line-deadband-px", type=float, default=10.0,
