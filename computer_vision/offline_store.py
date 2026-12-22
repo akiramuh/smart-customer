@@ -9,8 +9,16 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+
+
+def _json_default(value: Any) -> str:
+    """Convert date/time values (including Firestore Timestamps) to ISO 8601."""
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
 class OfflineStore:
@@ -167,7 +175,7 @@ class OfflineStore:
                     document_id,
                     camera_id,
                     int(created_at_ms),
-                    json.dumps(payload, separators=(",", ":"), ensure_ascii=False),
+                    json.dumps(payload, separators=(",", ":"), ensure_ascii=False, default=_json_default),
                 ),
             )
         return document_id
@@ -211,7 +219,7 @@ class OfflineStore:
                    VALUES (?, ?, ?)
                    ON CONFLICT(camera_id, setting_key)
                    DO UPDATE SET value_json=excluded.value_json""",
-                (camera_id, key, json.dumps(value, ensure_ascii=False)),
+                (camera_id, key, json.dumps(value, ensure_ascii=False, default=_json_default)),
             )
 
     def get_setting(self, camera_id: str, key: str, default: Any = None) -> Any:
