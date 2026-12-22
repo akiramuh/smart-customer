@@ -911,6 +911,8 @@ def main() -> None:
     # polling Firestore so the mobile app can turn the camera on again.
     camera = None
     camera_online = False
+    preview_window_created = False
+    preview_window_name = "Smart Customer - Debug Preview"
     frame_index = 0
     last_camera_attempt = 0.0
     last_command_poll = 0.0
@@ -930,7 +932,7 @@ def main() -> None:
         f"entry direction={args.entry_direction}; anchor=bottom-center"
     )
     if args.preview:
-        print("Preview/debug mode enabled. Press Q or Esc to stop.")
+        print("Fullscreen preview enabled. Press Q or Esc to stop.")
     else:
         print("Headless operational mode: no video window or bounding boxes will be displayed.")
     print("Stop with Ctrl+C in this terminal.")
@@ -1033,9 +1035,10 @@ def main() -> None:
 
                 if args.preview:
                     try:
-                        cv2.destroyWindow("Smart Customer - Debug Preview")
+                        cv2.destroyWindow(preview_window_name)
                     except cv2.error:
                         pass
+                    preview_window_created = False
                     key = cv2.waitKey(1) & 0xFF
                     if key in (ord("q"), 27):
                         break
@@ -1084,9 +1087,10 @@ def main() -> None:
                         last_publish = now
                 if args.preview:
                     try:
-                        cv2.destroyWindow("Smart Customer - Debug Preview")
+                        cv2.destroyWindow(preview_window_name)
                     except cv2.error:
                         pass
+                    preview_window_created = False
                     key = cv2.waitKey(1) & 0xFF
                     if key in (ord("q"), 27):
                         break
@@ -1272,7 +1276,15 @@ def main() -> None:
                 cv2.putText(frame, f"Masuk: {entries}", (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
                 cv2.putText(frame, f"Keluar: {exits}", (20, 61), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
                 cv2.putText(frame, f"Di dalam (estimasi): {current_inside}", (20, 88), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1)
-                cv2.imshow("Smart Customer - Debug Preview", frame)
+                if not preview_window_created:
+                    cv2.namedWindow(preview_window_name, cv2.WINDOW_NORMAL)
+                    cv2.setWindowProperty(
+                        preview_window_name,
+                        cv2.WND_PROP_FULLSCREEN,
+                        cv2.WINDOW_FULLSCREEN,
+                    )
+                    preview_window_created = True
+                cv2.imshow(preview_window_name, frame)
                 key = cv2.waitKey(1) & 0xFF
                 if key in (ord("q"), 27):
                     break
