@@ -102,16 +102,16 @@ def parse_args() -> argparse.Namespace:
         help="Run the attribute classifier every N video frames per track (default: 6).",
     )
     parser.add_argument(
-        "--line-ratio", type=float, default=0.60,
-        help="Legacy horizontal-line position (used when --line-start/--line-end are omitted).",
+        "--line-ratio", type=float, default=None,
+        help="Legacy horizontal-line position; if supplied without endpoints, overrides the default doorway line.",
     )
     parser.add_argument(
         "--line-start", type=parse_normalized_point, default=None, metavar="X,Y",
-        help="Virtual-line start point as normalized frame coordinates, e.g. 0.15,0.62.",
+        help="Virtual-line start point as normalized frame coordinates (default: 0.24,0.82).",
     )
     parser.add_argument(
         "--line-end", type=parse_normalized_point, default=None, metavar="X,Y",
-        help="Virtual-line end point as normalized frame coordinates, e.g. 0.85,0.56.",
+        help="Virtual-line end point as normalized frame coordinates (default: 0.56,0.93).",
     )
     parser.add_argument(
         "--entry-direction",
@@ -772,12 +772,19 @@ def main() -> None:
     args = parse_args()
     if not 0.0 <= args.confidence <= 1.0:
         raise SystemExit("--confidence must be between 0 and 1.")
-    if not 0.05 <= args.line_ratio <= 0.95:
+    if args.line_ratio is not None and not 0.05 <= args.line_ratio <= 0.95:
         raise SystemExit("--line-ratio must be between 0.05 and 0.95.")
     if (args.line_start is None) != (args.line_end is None):
         raise SystemExit("--line-start and --line-end must be provided together.")
-    line_start = args.line_start or (0.05, args.line_ratio)
-    line_end = args.line_end or (0.95, args.line_ratio)
+    if args.line_ratio is not None:
+        default_line_start = (0.05, args.line_ratio)
+        default_line_end = (0.95, args.line_ratio)
+    else:
+        # Default short counting line follows the store-door threshold.
+        default_line_start = (0.24, 0.82)
+        default_line_end = (0.56, 0.93)
+    line_start = args.line_start or default_line_start
+    line_end = args.line_end or default_line_end
     if line_start == line_end:
         raise SystemExit("Virtual-line start and end points must be different.")
     if args.line_deadband_px < 0:
