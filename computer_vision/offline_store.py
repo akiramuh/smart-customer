@@ -48,9 +48,6 @@ class OfflineStore:
                     entries INTEGER NOT NULL,
                     exits INTEGER NOT NULL,
                     current_inside INTEGER NOT NULL,
-                    male_entries INTEGER NOT NULL DEFAULT 0,
-                    female_entries INTEGER NOT NULL DEFAULT 0,
-                    unknown_entries INTEGER NOT NULL DEFAULT 0,
                     max_capacity INTEGER NOT NULL,
                     sensor_online INTEGER NOT NULL,
                     updated_at_ms INTEGER NOT NULL,
@@ -74,25 +71,6 @@ class OfflineStore:
                 );
                 """
             )
-            existing_columns = {
-                row["name"]
-                for row in self.connection.execute("PRAGMA table_info(camera_state)")
-            }
-            missing_gender_columns = [
-                column
-                for column in ("male_entries", "female_entries", "unknown_entries")
-                if column not in existing_columns
-            ]
-            for column in missing_gender_columns:
-                with self.connection:
-                    self.connection.execute(
-                        f"ALTER TABLE camera_state ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
-                    )
-            if "unknown_entries" in missing_gender_columns:
-                # Existing entry totals were not classified; retain them as Unknown.
-                with self.connection:
-                    self.connection.execute("UPDATE camera_state SET unknown_entries = entries")
-
     def load_state(self, camera_id: str) -> dict[str, Any] | None:
         row = self.connection.execute(
             "SELECT * FROM camera_state WHERE camera_id = ?", (camera_id,)
@@ -110,9 +88,6 @@ class OfflineStore:
         max_capacity: int,
         sensor_online: bool,
         updated_at_ms: int,
-        male_entries: int = 0,
-        female_entries: int = 0,
-        unknown_entries: int = 0,
         is_synced: bool = False,
     ) -> None:
         with self.connection:
@@ -120,17 +95,13 @@ class OfflineStore:
                 """
                 INSERT INTO camera_state (
                     camera_id, date_key, entries, exits, current_inside,
-                    male_entries, female_entries, unknown_entries,
                     max_capacity, sensor_online, updated_at_ms, is_synced
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(camera_id) DO UPDATE SET
                     date_key=excluded.date_key,
                     entries=excluded.entries,
                     exits=excluded.exits,
                     current_inside=excluded.current_inside,
-                    male_entries=excluded.male_entries,
-                    female_entries=excluded.female_entries,
-                    unknown_entries=excluded.unknown_entries,
                     max_capacity=excluded.max_capacity,
                     sensor_online=excluded.sensor_online,
                     updated_at_ms=excluded.updated_at_ms,
@@ -142,9 +113,6 @@ class OfflineStore:
                     max(0, int(entries)),
                     max(0, int(exits)),
                     max(0, int(current_inside)),
-                    max(0, int(male_entries)),
-                    max(0, int(female_entries)),
-                    max(0, int(unknown_entries)),
                     max(1, int(max_capacity)),
                     1 if sensor_online else 0,
                     int(updated_at_ms),
