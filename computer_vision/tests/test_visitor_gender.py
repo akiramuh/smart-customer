@@ -38,10 +38,11 @@ class TrackGenderAggregatorTests(unittest.TestCase):
         aggregator = TrackGenderAggregator(min_observations=2, min_confidence=0.7)
         aggregator.add_observation(9, {"male": 0.90, "female": 0.10}, now=1)
         aggregator.add_observation(9, {"male": 0.80, "female": 0.20}, now=1)
-        self.assertEqual(
-            aggregator.estimate_details(9, now=1),
-            (MALE, 0.85, 0.15, 2),
-        )
+        label, male_score, female_score, observations = aggregator.estimate_details(9, now=1)
+        self.assertEqual(label, MALE)
+        self.assertAlmostEqual(male_score, 0.85)
+        self.assertAlmostEqual(female_score, 0.15)
+        self.assertEqual(observations, 2)
 
     def test_non_finite_probabilities_are_rejected(self):
         aggregator = TrackGenderAggregator(min_observations=1)
@@ -134,8 +135,11 @@ class TrackGenderAggregatorTests(unittest.TestCase):
         classifier = VisitorGenderClassifier.__new__(VisitorGenderClassifier)
         classifier.model = FakeModel()
         classifier.class_categories = {0: MALE, 1: FEMALE}
+        classifier.class_count = 2
         classifier.aggregator = TrackGenderAggregator(min_observations=1)
         classifier.sample_interval_frames = 1
+        classifier.image_size = 224
+        classifier.device = None
         classifier._last_sample_frame = {}
         classifier._last_seen = {}
         classifier.track_timeout_seconds = 15.0
