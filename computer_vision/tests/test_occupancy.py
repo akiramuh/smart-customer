@@ -1,4 +1,4 @@
-from occupancy import estimate_current_occupancy
+from computer_vision.occupancy import estimate_current_occupancy
 
 
 def test_equal_entries_and_exits_means_empty_store():
