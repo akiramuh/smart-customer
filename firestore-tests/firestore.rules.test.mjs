@@ -131,6 +131,44 @@ test("admin and operator can send valid camera commands", async () => {
   }
 });
 
+test("admin can request a full daily statistics reset and cannot forge its acknowledgement", async () => {
+  const adminDb = testEnvironment.authenticatedContext("admin-1").firestore();
+  const commandRef = doc(adminDb, "visitor_commands/minimarket-main");
+
+  await assertSucceeds(
+    setDoc(commandRef, {
+      resetStatisticsAt: Date.now(),
+      resetStatisticsRequestId: "reset-request-1",
+      updatedAt: serverTimestamp(),
+    }, { merge: true }),
+  );
+
+  // Simulate the trusted Python process acknowledging a completed reset.
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "visitor_commands/minimarket-main"), {
+      resetStatisticsAckId: "reset-request-1",
+      resetStatisticsAckAt: Date.now(),
+    }, { merge: true });
+  });
+
+  // A later reset request remains writable even when trusted acknowledgement
+  // fields already exist on the command document.
+  await assertSucceeds(
+    setDoc(commandRef, {
+      resetStatisticsAt: Date.now(),
+      resetStatisticsRequestId: "reset-request-2",
+      updatedAt: serverTimestamp(),
+    }, { merge: true }),
+  );
+
+  await assertFails(
+    setDoc(commandRef, {
+      resetStatisticsAckId: "forged-acknowledgement",
+      updatedAt: serverTimestamp(),
+    }, { merge: true }),
+  );
+});
+
 test("viewer and malformed camera commands are rejected", async () => {
   const viewerDb = testEnvironment
     .authenticatedContext("viewer-1")
@@ -179,6 +217,16 @@ test("operator can append valid activity logs but cannot read them", async () =>
         cameraId: "minimarket-main",
         cameraEnabled: false,
       },
+      createdAt: serverTimestamp(),
+    }),
+  );
+
+  await assertSucceeds(
+    setDoc(doc(operatorDb, "activity_logs/statistics-reset"), {
+      actorUid: "operator-1",
+      action: "visitor.statistics.reset",
+      description: "Admin meminta reset statistik pengunjung hari ini.",
+      metadata: { cameraId: "minimarket-main" },
       createdAt: serverTimestamp(),
     }),
   );
