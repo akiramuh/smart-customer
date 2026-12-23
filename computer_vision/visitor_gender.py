@@ -11,6 +11,7 @@ Only aggregate entry counters are published by the caller.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from math import isfinite
 from pathlib import Path
 from time import monotonic
 from typing import Mapping
@@ -92,28 +93,49 @@ class TrackGenderAggregator:
         self.touch(track_id, now=timestamp)
         male = float(probabilities.get(MALE, 0.0))
         female = float(probabilities.get(FEMALE, 0.0))
-        if not 0.0 <= male <= 1.0 or not 0.0 <= female <= 1.0:
-            raise ValueError("Classifier probabilities must be between 0 and 1.")
+        if (
+            not isfinite(male)
+            or not isfinite(female)
+            or not 0.0 <= male <= 1.0
+            or not 0.0 <= female <= 1.0
+        ):
+            raise ValueError("Classifier probabilities must be finite values between 0 and 1.")
         state = self._tracks[int(track_id)]
         state.male_total += male
         state.female_total += female
         state.observations += 1
 
-    def estimate(self, track_id: int, *, now: float | None = None) -> str:
+    def estimate_details(
+        self,
+        track_id: int,
+        *,
+        now: float | None = None,
+    ) -> tuple[str, float, float, int]:
+        """Return label, mean male/female probabilities, and sample count."""
         timestamp = monotonic() if now is None else float(now)
         self._prune(timestamp)
         state = self._tracks.get(int(track_id))
-        if state is None or state.observations < self.min_observations:
-            return UNKNOWN
-        male_mean = state.male_total / state.observations
-        female_mean = state.female_total / state.observations
+        if state is None:
+            return UNKNOWN, 0.0, 0.0, 0
+
+        observations = state.observations
+        if observations == 0:
+            return UNKNOWN, 0.0, 0.0, 0
+
+        male_mean = state.male_total / observations
+        female_mean = state.female_total / observations
+        if observations < self.min_observations:
+            return UNKNOWN, male_mean, female_mean, observations
         if abs(male_mean - female_mean) < self.min_margin:
-            return UNKNOWN
+            return UNKNOWN, male_mean, female_mean, observations
         if male_mean >= self.min_confidence and male_mean > female_mean:
-            return MALE
+            return MALE, male_mean, female_mean, observations
         if female_mean >= self.min_confidence and female_mean > male_mean:
-            return FEMALE
-        return UNKNOWN
+            return FEMALE, male_mean, female_mean, observations
+        return UNKNOWN, male_mean, female_mean, observations
+
+    def estimate(self, track_id: int, *, now: float | None = None) -> str:
+        return self.estimate_details(track_id, now=now)[0]
 
     def clear(self) -> None:
         self._tracks.clear()
@@ -128,10 +150,17 @@ class VisitorGenderClassifier:
         *,
         min_confidence: float = 0.70,
         min_observations: int = 3,
+        min_margin: float = 0.15,
         sample_interval_frames: int = 6,
+        image_size: int = 224,
+        device: str | int | None = None,
     ) -> None:
         if sample_interval_frames < 1:
             raise ValueError("sample_interval_frames must be at least 1.")
+        if image_size < 32:
+            raise ValueError("image_size must be at least 32.")
+        if device is not None and not str(device).strip():
+            raise ValueError("device must be None or a non-empty device identifier.")
         try:
             from ultralytics import YOLO
         except ImportError as exc:
@@ -145,13 +174,18 @@ class VisitorGenderClassifier:
             raise ValueError(f"Expected an Ultralytics classification model, got task={task!r}.")
 
         names = self.model.names
-        name_items = names.items() if isinstance(names, dict) else enumerate(names)
+        name_items = list(names.items() if isinstance(names, dict) else enumerate(names))
+        self.class_count = len(name_items)
         self.class_categories: dict[int, str] = {}
         for index, name in name_items:
             category = normalize_gender_label(str(name))
             if category:
                 self.class_categories[int(index)] = category
-        if set(self.class_categories.values()) != {MALE, FEMALE}:
+        if (
+            self.class_count != 2
+            or len(self.class_categories) != 2
+            or set(self.class_categories.values()) != {MALE, FEMALE}
+        ):
             raise ValueError(
                 "Classifier labels must include both male/pria and female/perempuan classes."
             )
@@ -159,8 +193,11 @@ class VisitorGenderClassifier:
         self.aggregator = TrackGenderAggregator(
             min_observations=min_observations,
             min_confidence=min_confidence,
+            min_margin=min_margin,
         )
         self.sample_interval_frames = int(sample_interval_frames)
+        self.image_size = int(image_size)
+        self.device = device
         self._last_sample_frame: dict[int, int] = {}
         self._last_seen: dict[int, float] = {}
         self.track_timeout_seconds = 15.0
@@ -187,7 +224,13 @@ class VisitorGenderClassifier:
             values = raw_scores.tolist()
         else:
             values = list(raw_scores)
-        return [float(value) for value in values]
+        probabilities = [float(value) for value in values]
+        if any(
+            not isfinite(value) or value < 0.0 or value > 1.0
+            for value in probabilities
+        ):
+            raise RuntimeError("Classifier returned invalid probability values.")
+        return probabilities
 
     def observe_many(
         self,
@@ -234,11 +277,15 @@ class VisitorGenderClassifier:
         if not crops:
             return
 
-        results = self.model.predict(
-            source=crops,
-            batch=len(crops),
-            verbose=False,
-        )
+        predict_kwargs = {
+            "source": crops,
+            "batch": len(crops),
+            "imgsz": self.image_size,
+            "verbose": False,
+        }
+        if self.device is not None:
+            predict_kwargs["device"] = self.device
+        results = self.model.predict(**predict_kwargs)
         if len(results) != len(sampled_track_ids):
             raise RuntimeError(
                 "Classifier returned a different number of results than input crops."
@@ -246,9 +293,9 @@ class VisitorGenderClassifier:
 
         for track_id, result in zip(sampled_track_ids, results):
             values = self._probability_values(result)
-            if len(values) <= max(self.class_categories):
+            if len(values) != self.class_count:
                 raise RuntimeError(
-                    "Classifier output does not match class-name metadata."
+                    "Classifier output does not match the two class-name metadata entries."
                 )
 
             scores = {MALE: 0.0, FEMALE: 0.0}
@@ -270,6 +317,10 @@ class VisitorGenderClassifier:
             [(int(track_id), box)],
             frame_index=frame_index,
         )
+
+    def estimate_details(self, track_id: int) -> tuple[str, float, float, int]:
+        """Expose smoothed scores for local testing and preview overlays."""
+        return self.aggregator.estimate_details(int(track_id))
 
     def estimate(self, track_id: int) -> str:
         return self.aggregator.estimate(int(track_id))
