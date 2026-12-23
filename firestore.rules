@@ -25,6 +25,10 @@ service cloud.firestore {
           'alertThreshold',
           'alertsEnabled',
           'resetOccupancyAt',
+          'resetStatisticsAt',
+          'resetStatisticsRequestId',
+          'resetStatisticsAckId',
+          'resetStatisticsAckAt',
           'updatedAt'
         ])
         && data.get('updatedAt', null) == request.time
@@ -37,7 +41,47 @@ service cloud.firestore {
         && (!('resetOccupancyAt' in data)
           || (data.resetOccupancyAt is int
             && data.resetOccupancyAt >= 0
-            && data.resetOccupancyAt <= request.time.toMillis() + 300000));
+            && data.resetOccupancyAt <= request.time.toMillis() + 300000))
+        && (!('resetStatisticsAt' in data)
+          || (data.resetStatisticsAt is int
+            && data.resetStatisticsAt >= 0
+            && data.resetStatisticsAt <= request.time.toMillis() + 300000))
+        && (!('resetStatisticsRequestId' in data)
+          || (data.resetStatisticsRequestId is string
+            && data.resetStatisticsRequestId.size() > 0
+            && data.resetStatisticsRequestId.size() <= 64))
+        && (!('resetStatisticsAt' in data) || 'resetStatisticsRequestId' in data)
+        && (!('resetStatisticsRequestId' in data) || 'resetStatisticsAt' in data)
+        && (!('resetStatisticsAckId' in data)
+          || (data.resetStatisticsAckId is string
+            && data.resetStatisticsAckId.size() > 0
+            && data.resetStatisticsAckId.size() <= 64))
+        && (!('resetStatisticsAckAt' in data)
+          || (data.resetStatisticsAckAt is int && data.resetStatisticsAckAt >= 0));
+    }
+
+    // Client dapat mengirim permintaan reset, tetapi tidak boleh membuat
+    // dokumen yang mengaku bahwa reset sudah selesai.
+    function validCommandCreate() {
+      let data = request.resource.data;
+      return validCommandDocument()
+        && !('resetStatisticsAckId' in data)
+        && !('resetStatisticsAckAt' in data);
+    }
+
+    // Field acknowledgement hanya boleh diubah oleh proses Python tepercaya.
+    function validCommandUpdate() {
+      return validCommandDocument()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'cameraEnabled',
+          'maxCapacity',
+          'alertThreshold',
+          'alertsEnabled',
+          'resetOccupancyAt',
+          'resetStatisticsAt',
+          'resetStatisticsRequestId',
+          'updatedAt'
+        ]);
     }
 
     function validActivityLog() {
@@ -59,7 +103,7 @@ service cloud.firestore {
         ])
         && data.actorUid == request.auth.uid
         && (!('actorEmail' in data) || data.actorEmail is string)
-        && data.action in ['camera.command.updated', 'settings.capacity.updated', 'settings.threshold.updated', 'settings.alerts.updated', 'visitor.occupancy.reset']
+        && data.action in ['camera.command.updated', 'settings.capacity.updated', 'settings.threshold.updated', 'settings.alerts.updated', 'visitor.occupancy.reset', 'visitor.statistics.reset']
         && data.description is string
         && data.description.size() > 0
         && data.description.size() <= 1000
@@ -97,9 +141,12 @@ service cloud.firestore {
     // Perintah dibatasi pada field yang benar-benar dipahami oleh Python.
     match /visitor_commands/{documentId} {
       allow read: if hasApprovedRole(['admin', 'operator', 'viewer']);
-      allow create, update: if documentId == 'minimarket-main'
+      allow create: if documentId == 'minimarket-main'
         && hasApprovedRole(['admin', 'operator'])
-        && validCommandDocument();
+        && validCommandCreate();
+      allow update: if documentId == 'minimarket-main'
+        && hasApprovedRole(['admin', 'operator'])
+        && validCommandUpdate();
       allow delete: if false;
     }
 
