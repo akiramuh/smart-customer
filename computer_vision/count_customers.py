@@ -985,6 +985,9 @@ def main() -> None:
             if day_changed:
                 # Entry/exit totals and occupancy share one daily baseline.
                 current_inside = estimate_current_occupancy(entries, exits)
+                line_counter.clear()
+                if gender_classifier:
+                    gender_classifier.clear()
                 publisher.reset_daily_gender_counts()
                 publisher.persist_local_state(
                     entries, exits, current_inside, sensor_online=camera_online
@@ -1027,8 +1030,11 @@ def main() -> None:
                         alert_pending = current_inside >= alert_threshold
                     count_changed = True
                 if reset_requested:
-                    # Reset every live aggregate and persist locally immediately.
+                    # Reset every live aggregate and tracker history immediately.
                     # Historical visitor_activity documents are intentionally kept.
+                    line_counter.clear()
+                    if gender_classifier:
+                        gender_classifier.clear()
                     entries = 0
                     exits = 0
                     current_inside = 0
