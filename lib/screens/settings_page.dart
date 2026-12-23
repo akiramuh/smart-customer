@@ -160,10 +160,10 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (context) => AlertDialog(
         title: const Text('Reset statistik pengunjung?'),
         content: const Text(
-          'Total masuk, total keluar, estimasi pengunjung di dalam, dan '
-          'komposisi pengunjung hari ini akan diatur menjadi 0. '
+          'Total Masuk hari ini, total Keluar hari ini, estimasi pengunjung '
+          'Di Dalam, dan komposisi pengunjung akan diatur menjadi 0. '
           'Riwayat grafik dan catatan aktivitas sebelumnya tetap disimpan. '
-          'Pastikan angka estimasi saat ini memang ingin dikosongkan.',
+          'Pastikan seluruh statistik hari ini memang ingin direset.',
         ),
         actions: [
           TextButton(
@@ -189,7 +189,7 @@ class _SettingsPageState extends State<SettingsPage> {
       await _recordActivity(
         action: 'visitor.statistics.reset',
         description:
-            'Admin mengirim permintaan reset seluruh statistik pengunjung.',
+            'Admin meminta reset total Masuk dan Keluar hari ini, estimasi Di Dalam, serta komposisi pengunjung.',
         metadata: {'cameraId': CommandService.defaultCameraId},
       );
       if (!mounted) return;
@@ -444,7 +444,7 @@ class _SettingsPageState extends State<SettingsPage> {
             leading: const Icon(Icons.restart_alt, color: Colors.red),
             title: const Text('Reset Statistik Pengunjung'),
             subtitle: const Text(
-              'Reset total masuk, keluar, estimasi di dalam, dan komposisi pengunjung. Khusus Admin.',
+              'Reset Masuk dan Keluar hari ini, estimasi Di Dalam, dan komposisi pengunjung. Khusus Admin.',
               style: TextStyle(color: _muted),
             ),
             trailing: _resettingStatistics
