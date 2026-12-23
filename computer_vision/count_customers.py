@@ -612,7 +612,8 @@ class CommandReader:
       maxCapacity     -> store capacity shown on the dashboard
       alertThreshold  -> occupancy at which an FCM crowd alert is sent
       alertsEnabled   -> enable or disable FCM crowd alerts
-      resetOccupancyAt-> epoch milliseconds of the latest manual reset request
+      resetStatisticsAt-> epoch milliseconds of the latest full-statistics reset request
+      resetOccupancyAt-> legacy occupancy-only reset request
       cameraEnabled   -> whether the webcam should be opened by this process
     """
 
@@ -621,6 +622,7 @@ class CommandReader:
         self.camera_id = camera_id
         self.command_ref = db.collection("visitor_commands").document(camera_id)
         self.last_reset_key = 0
+        self.last_occupancy_reset_key = 0
         self.last_read_error: str | None = None
         self._retry_delay = 1.0
         self._next_retry_at = 0.0
@@ -687,13 +689,25 @@ class CommandReader:
             alerts_enabled = requested_alerts
             print("Crowd notifications " + ("enabled." if alerts_enabled else "disabled."))
 
-        reset_key = self._to_int(data.get("resetOccupancyAt"))
+        reset_key = self._to_int(data.get("resetStatisticsAt"))
         reset_requested = reset_key is not None and reset_key > self.last_reset_key
         if reset_requested:
             self.last_reset_key = reset_key
-            print("Command applied: reset occupancy to 0")
+            print("Command applied: reset all visitor statistics")
 
-        return max_capacity, alert_threshold, reset_requested, alerts_enabled
+        # Keep support for commands sent by older app versions.
+        occupancy_reset_key = self._to_int(data.get("resetOccupancyAt"))
+        occupancy_reset_requested = (
+            occupancy_reset_key is not None
+            and occupancy_reset_key > self.last_occupancy_reset_key
+        )
+        if occupancy_reset_requested:
+            self.last_occupancy_reset_key = occupancy_reset_key
+            print("Legacy command applied: reset occupancy to 0")
+
+        return max_capacity, alert_threshold, (
+            reset_requested or occupancy_reset_requested
+        ), alerts_enabled
 
 
 FCM_ALERT_TOPIC = "smart_customer_alerts"
@@ -857,8 +871,11 @@ def main() -> None:
         cached_command = local_store.get_setting(camera_id, "last_commands", {})
         existing_command = cached_command if isinstance(cached_command, dict) else {}
 
-    seeded_reset = CommandReader._to_int(existing_command.get("resetOccupancyAt")) or 0
+    seeded_reset = CommandReader._to_int(existing_command.get("resetStatisticsAt")) or 0
     command_reader.last_reset_key = seeded_reset
+    command_reader.last_occupancy_reset_key = (
+        CommandReader._to_int(existing_command.get("resetOccupancyAt")) or 0
+    )
     initial_alert_preference = existing_command.get("alertsEnabled")
     alerts_enabled = (
         initial_alert_preference if isinstance(initial_alert_preference, bool) else True
@@ -992,9 +1009,20 @@ def main() -> None:
                         alert_pending = current_inside >= alert_threshold
                     count_changed = True
                 if reset_requested:
+                    # Reset every live aggregate and persist locally immediately.
+                    # Historical visitor_activity documents are intentionally kept.
+                    entries = 0
+                    exits = 0
                     current_inside = 0
+                    publisher.reset_daily_gender_counts()
                     alert_pending = False
+                    publisher.persist_local_state(
+                        entries, exits, current_inside, sensor_online=camera_online
+                    )
                     count_changed = True
+                    print(
+                        "All visitor statistics reset: entries=0, exits=0, inside=0."
+                    )
 
                 requested_camera_enabled = CommandReader.camera_enabled(command_data)
                 if requested_camera_enabled is None and command_reader.last_read_error is None:
