@@ -50,7 +50,8 @@ service cloud.firestore {
           || (data.resetStatisticsRequestId is string
             && data.resetStatisticsRequestId.size() > 0
             && data.resetStatisticsRequestId.size() <= 64))
-        && (!('resetStatisticsAt' in data) || 'resetStatisticsRequestId' in data)
+        // Older command documents may contain only resetStatisticsAt.
+        // New requests must include both the timestamp and unique request ID.
         && (!('resetStatisticsRequestId' in data) || 'resetStatisticsAt' in data)
         && (!('resetStatisticsAckId' in data)
           || (data.resetStatisticsAckId is string
