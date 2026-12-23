@@ -169,6 +169,23 @@ test("admin can request a full daily statistics reset and cannot forge its ackno
   );
 });
 
+test("legacy command documents remain updatable after reset support is added", async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "visitor_commands/minimarket-main"), {
+      resetStatisticsAt: Date.now(),
+      updatedAt: new Date(),
+    });
+  });
+
+  const adminDb = testEnvironment.authenticatedContext("admin-1").firestore();
+  await assertSucceeds(
+    setDoc(doc(adminDb, "visitor_commands/minimarket-main"), {
+      maxCapacity: 55,
+      updatedAt: serverTimestamp(),
+    }, { merge: true }),
+  );
+});
+
 test("viewer and malformed camera commands are rejected", async () => {
   const viewerDb = testEnvironment
     .authenticatedContext("viewer-1")
