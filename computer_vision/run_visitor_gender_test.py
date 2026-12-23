@@ -15,7 +15,7 @@ import cv2
 from ultralytics import YOLO
 
 try:
-    from .visitor_gender import FEMALE, MALE, UNKNOWN, VisitorGenderClassifier
+    from .visitor_gender import FEMALE, MALE, VisitorGenderClassifier
 except ImportError:
     from visitor_gender import FEMALE, MALE, UNKNOWN, VisitorGenderClassifier
 
