@@ -104,6 +104,18 @@ def parse_args() -> argparse.Namespace:
         help="Run the attribute classifier every N video frames per track (default: 6).",
     )
     parser.add_argument(
+        "--gender-min-margin", type=float, default=0.15,
+        help="Minimum gap between mean class probabilities (default: 0.15).",
+    )
+    parser.add_argument(
+        "--gender-image-size", type=int, default=224,
+        help="Classifier inference image size (default: 224).",
+    )
+    parser.add_argument(
+        "--gender-device", default=None,
+        help="Optional classifier device, e.g. cpu or 0 for the first CUDA GPU.",
+    )
+    parser.add_argument(
         "--line-ratio", type=float, default=None,
         help="Legacy horizontal-line position; if supplied without endpoints, overrides the default doorway line.",
     )
@@ -862,6 +874,10 @@ def main() -> None:
         raise SystemExit("--gender-min-observations must be at least 1.")
     if args.gender_sample_interval < 1:
         raise SystemExit("--gender-sample-interval must be at least 1.")
+    if not 0.0 <= args.gender_min_margin <= 1.0:
+        raise SystemExit("--gender-min-margin must be between 0 and 1.")
+    if args.gender_image_size < 32:
+        raise SystemExit("--gender-image-size must be at least 32.")
     if args.max_capacity < 1:
         raise SystemExit("--max-capacity must be at least 1.")
     if args.alert_threshold < 1:
@@ -969,7 +985,10 @@ def main() -> None:
                 str(gender_model_path),
                 min_confidence=args.gender_min_confidence,
                 min_observations=args.gender_min_observations,
+                min_margin=args.gender_min_margin,
                 sample_interval_frames=args.gender_sample_interval,
+                image_size=args.gender_image_size,
+                device=args.gender_device,
             )
         except Exception as exc:  # noqa: BLE001 - optional model must not stop counting.
             print(
@@ -985,6 +1004,15 @@ def main() -> None:
         "Visitor category classifier: "
         + ("enabled (visual estimate)" if gender_classifier else "disabled; all entries go to Unknown")
     )
+    if gender_classifier is not None:
+        print(
+            "Classifier settings: "
+            f"min_confidence={args.gender_min_confidence:.2f}, "
+            f"min_margin={args.gender_min_margin:.2f}, "
+            f"min_observations={args.gender_min_observations}, "
+            f"sample_interval={args.gender_sample_interval} frames, "
+            f"image_size={args.gender_image_size}, device={args.gender_device or 'auto'}"
+        )
 
     # Keep this process alive while the camera is disabled. It must continue
     # polling Firestore so the mobile app can turn the camera on again.
