@@ -29,6 +29,7 @@ try:
     from .daily_counters import roll_daily_counters
     from .gender_counts import normalize_gender_entry_counts
     from .offline_store import OfflineStore
+    from .occupancy import estimate_current_occupancy
     from .line_counter import VirtualLineCounter
     from .visitor_gender import VisitorGenderClassifier
 except ImportError:  # Supports running this file directly from the repository root.
@@ -37,6 +38,7 @@ except ImportError:  # Supports running this file directly from the repository r
     from daily_counters import roll_daily_counters
     from gender_counts import normalize_gender_entry_counts
     from offline_store import OfflineStore
+    from occupancy import estimate_current_occupancy
     from line_counter import VirtualLineCounter
     from visitor_gender import VisitorGenderClassifier
 
@@ -342,10 +344,17 @@ class FirestorePublisher:
             "is_synced": 0,
         }
         self.max_capacity = max(1, self._to_int(selected.get("max_capacity")) or self.max_capacity)
-        current = max(0, self._to_int(selected.get("current_inside")))
         if selected.get("date_key") == today:
             entries = max(0, self._to_int(selected.get("entries")))
             exits = max(0, self._to_int(selected.get("exits")))
+            stored_current = max(0, self._to_int(selected.get("current_inside")))
+            current = estimate_current_occupancy(entries, exits)
+            if stored_current != current:
+                print(
+                    "Reconciled occupancy from daily movements: "
+                    f"stored={stored_current}, entries={entries}, exits={exits}, "
+                    f"calculated={current}."
+                )
             (
                 self.male_entries,
                 self.female_entries,
@@ -357,7 +366,8 @@ class FirestorePublisher:
                 unknown_entries=selected.get("unknown_entries"),
             )
         else:
-            entries, exits = 0, 0
+            # Daily counters start at zero; occupancy follows the same daily baseline.
+            entries, exits, current = 0, 0, 0
             self.reset_daily_gender_counts()
             self.persist_local_state(entries, exits, current, sensor_online=False)
 
@@ -973,9 +983,17 @@ def main() -> None:
                 active_date, local_date_key(), entries, exits
             )
             if day_changed:
+                # Entry/exit totals and occupancy share one daily baseline.
+                current_inside = estimate_current_occupancy(entries, exits)
                 publisher.reset_daily_gender_counts()
+                publisher.persist_local_state(
+                    entries, exits, current_inside, sensor_online=camera_online
+                )
                 count_changed = True
-                print("New local day detected; daily entry/exit totals reset.")
+                print(
+                    "New local day detected; daily entries, exits, and occupancy "
+                    "have been reset to zero."
+                )
 
             # Poll once per second rather than making a Firestore read for every
             # video frame. This is responsive enough for a remote camera switch.
@@ -1211,7 +1229,7 @@ def main() -> None:
                     if crossing_direction == args.entry_direction:
                         previous_inside = current_inside
                         entries += 1
-                        current_inside += 1
+                        current_inside = estimate_current_occupancy(entries, exits)
                         publisher.record_gender_entry(visitor_category)
                         count_changed = True
                         print(
@@ -1227,7 +1245,7 @@ def main() -> None:
                             alert_pending = True
                     elif crossing_direction is not None:
                         exits += 1
-                        current_inside = max(0, current_inside - 1)
+                        current_inside = estimate_current_occupancy(entries, exits)
                         count_changed = True
                         print(f"EXIT -1 | entries={entries}, exits={exits}, inside={current_inside}")
                         publisher.persist_local_state(
