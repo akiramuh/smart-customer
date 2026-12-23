@@ -113,7 +113,10 @@ python .\computer_vision\train_visitor_gender.py `
   --batch 32
 ```
 
-Setelah evaluasi, gunakan file `runs/classify/visitor-gender/weights/best.pt` melalui `--gender-model`.
+Jika perintah training dijalankan dari root repository dengan konfigurasi default,
+bobot terbaik berada di `computer_vision/runs/classify/visitor-gender/weights/best.pt`.
+Gunakan lokasi ini pada langkah pengujian dan integrasi di bawah.
+
 Pisahkan data train/val/test berdasarkan orang dan sesi rekaman, bukan frame acak dari video
 yang sama, agar gambar hampir identik tidak bocor antara train dan test. Pastikan label
 kategori berasal dari sumber yang dapat dipertanggungjawabkan dan peserta mengetahui
@@ -125,17 +128,47 @@ Model klasifikasi wajib memiliki dua nama kelas yang dapat dipetakan ke:
 - `male` / `man` / `laki-laki` / `pria`
 - `female` / `woman` / `perempuan` / `wanita`
 
-Aktifkan hanya dengan menyediakan bobot lokal:
+### Uji langsung dengan webcam (tanpa Firebase)
+
+Setelah bobot `best.pt` tersedia, jalankan runner khusus ini dari root repository:
+
+```powershell
+python .\computer_vision\run_visitor_gender_test.py `
+  --source 0 `
+  --gender-model ".\computer_vision\runs\classify\visitor-gender\weights\best.pt" `
+  --detector-model "yolo26n.pt" `
+  --min-confidence 0.70 `
+  --min-margin 0.15 `
+  --min-observations 3 `
+  --sample-interval 6 `
+  --device cpu
+```
+
+Runner menampilkan bounding box, ID tracking, label estimasi, jumlah sampel,
+serta rata-rata skor pria/perempuan. Label tetap `Unknown` sampai jumlah sampel dan
+ambang keyakinan terpenuhi. Tekan `Q` atau `Esc` untuk berhenti. Runner ini tidak
+mengakses Firebase dan tidak menyimpan atau mengunggah frame/crop. Ganti `--source 0`
+dengan path video atau URL stream untuk menguji rekaman lain.
+
+### Integrasi dengan penghitung operasional
+
+Untuk memakai classifier pada penghitung operasional, tambahkan bobot dan konfigurasi
+yang sama pada perintah `count_customers.py`:
 
 ```powershell
 python .\computer_vision\count_customers.py `
-  --gender-model ".\computer_vision\models\visitor_gender_classifier.pt" `
+  --gender-model ".\computer_vision\runs\classify\visitor-gender\weights\best.pt" `
   --gender-min-confidence 0.70 `
+  --gender-min-margin 0.15 `
   --gender-min-observations 3 `
   --gender-sample-interval 6 `
-  --preview
+  --gender-image-size 224 `
+  --gender-device cpu
 ```
 
+Classifier membutuhkan bobot terlatih yang benar-benar tersedia secara lokal. Bila
+belum ada dataset dan `best.pt`, jalankan proses training terlebih dahulu; YOLO26n
+deteksi orang bukan pengganti model klasifikasi dua kelas.
 Jika `--gender-model` tidak diberikan, seluruh pengunjung tetap dihitung pada
 kategori `Unknown`; classifier tidak menebak berdasarkan YOLO26n. Kategori dihitung
 saat crossing IN terkonfirmasi, bukan untuk setiap frame dan bukan saat OUT.
