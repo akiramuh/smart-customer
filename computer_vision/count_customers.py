@@ -1112,6 +1112,9 @@ def main() -> None:
                         f"{'ON' if camera_enabled else 'OFF'}"
                     )
 
+            # Retry a pending reset acknowledgement if Firestore was unavailable.
+            command_reader.acknowledge_statistics_reset()
+
             # OFF: release the webcam hardware, clear tracker state, and keep
             # the Python process polling so it can receive a future ON command.
             if not camera_enabled:
