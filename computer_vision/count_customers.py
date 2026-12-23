@@ -1152,13 +1152,8 @@ def main() -> None:
                     if args.preview:
                         cv2.rectangle(frame, (x1, y1), (x2, y2), (50, 210, 90), 2)
                         cv2.circle(frame, (anchor_x, anchor_y), 4, (0, 220, 255), -1)
-                        category_label = {
-                            "male": "Pria (estimasi)",
-                            "female": "Wanita (estimasi)",
-                            "unknown": "Unknown",
-                        }[visitor_category]
                         cv2.putText(
-                            frame, f"ID {track_id} | {category_label}", (x1, max(20, y1 - 8)),
+                            frame, f"ID {track_id}", (x1, max(20, y1 - 8)),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.55, (50, 210, 90), 2, cv2.LINE_AA,
                         )
 
