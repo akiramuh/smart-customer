@@ -220,13 +220,6 @@ class _DashboardContentState extends State<_DashboardContent> {
           ],
         ),
         const SizedBox(height: 18),
-        _VisitorGenderCard(
-          maleCount: stats.maleEntryCount,
-          femaleCount: stats.femaleEntryCount,
-          unknownCount: stats.unknownGenderCount,
-          classifierEnabled: stats.genderClassifierEnabled,
-        ),
-        const SizedBox(height: 18),
         const MobileVisitorChart(),
         const SizedBox(height: 20),
         Text(
@@ -375,13 +368,6 @@ class _DesktopDashboardContent extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 18),
-        _VisitorGenderCard(
-          maleCount: stats.maleEntryCount,
-          femaleCount: stats.femaleEntryCount,
-          unknownCount: stats.unknownGenderCount,
-          classifierEnabled: stats.genderClassifierEnabled,
-        ),
         const SizedBox(height: 22),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -456,163 +442,6 @@ class _DesktopDashboardContent extends StatelessWidget {
   }
 }
 
-
-class _VisitorGenderCard extends StatelessWidget {
-  const _VisitorGenderCard({
-    required this.maleCount,
-    required this.femaleCount,
-    required this.unknownCount,
-    required this.classifierEnabled,
-  });
-
-  final int maleCount;
-  final int femaleCount;
-  final int unknownCount;
-  final bool classifierEnabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final safeMale = maleCount < 0 ? 0 : maleCount;
-    final safeFemale = femaleCount < 0 ? 0 : femaleCount;
-    final safeUnknown = unknownCount < 0 ? 0 : unknownCount;
-    final total = safeMale + safeFemale + safeUnknown;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: colors.outlineVariant.withOpacity(0.55)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Komposisi pengunjung (estimasi)',
-            style: TextStyle(
-              color: colors.onSurface,
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            'Dihitung dari pengunjung yang masuk hari ini.',
-            style: TextStyle(color: colors.onSurfaceVariant, fontSize: 12),
-          ),
-          const SizedBox(height: 15),
-          Row(
-            children: [
-              Expanded(
-                child: _VisitorGenderValue(
-                  label: 'Laki-laki',
-                  value: safeMale,
-                  color: const Color(0xFF2878D0),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _VisitorGenderValue(
-                  label: 'Perempuan',
-                  value: safeFemale,
-                  color: const Color(0xFFD94A91),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _VisitorGenderValue(
-                  label: 'Unknown',
-                  value: safeUnknown,
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-          if (total > 0) ...[
-            const SizedBox(height: 14),
-            SizedBox(
-              height: 8,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: Row(
-                  children: [
-                    if (safeMale > 0)
-                      Expanded(
-                        flex: safeMale,
-                        child: const ColoredBox(color: Color(0xFF2878D0)),
-                      ),
-                    if (safeFemale > 0)
-                      Expanded(
-                        flex: safeFemale,
-                        child: const ColoredBox(color: Color(0xFFD94A91)),
-                      ),
-                    if (safeUnknown > 0)
-                      Expanded(
-                        flex: safeUnknown,
-                        child: ColoredBox(color: colors.outlineVariant),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          Text(
-            classifierEnabled
-                ? 'Kategori merupakan estimasi visual, bukan verifikasi jenis kelamin atau identitas seseorang.'
-                : 'Classifier belum diaktifkan. Pengunjung yang masuk sementara tercatat sebagai Unknown.',
-            style: TextStyle(
-              color: colors.onSurfaceVariant,
-              fontSize: 11,
-              height: 1.35,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _VisitorGenderValue extends StatelessWidget {
-  const _VisitorGenderValue({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final String label;
-  final int value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          value.toString(),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: color,
-            fontSize: 23,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            fontSize: 11,
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 class _CameraMonitoringCard extends StatelessWidget {
   const _CameraMonitoringCard({
