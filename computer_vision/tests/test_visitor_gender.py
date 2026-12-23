@@ -34,6 +34,20 @@ class TrackGenderAggregatorTests(unittest.TestCase):
         aggregator.add_observation(1, {"male": 0.52, "female": 0.48}, now=1)
         self.assertEqual(aggregator.estimate(1, now=1), UNKNOWN)
 
+    def test_estimate_details_expose_smoothed_scores_and_observation_count(self):
+        aggregator = TrackGenderAggregator(min_observations=2, min_confidence=0.7)
+        aggregator.add_observation(9, {"male": 0.90, "female": 0.10}, now=1)
+        aggregator.add_observation(9, {"male": 0.80, "female": 0.20}, now=1)
+        self.assertEqual(
+            aggregator.estimate_details(9, now=1),
+            (MALE, 0.85, 0.15, 2),
+        )
+
+    def test_non_finite_probabilities_are_rejected(self):
+        aggregator = TrackGenderAggregator(min_observations=1)
+        with self.assertRaisesRegex(ValueError, "finite values"):
+            aggregator.add_observation(1, {"male": float("nan"), "female": 0.1}, now=1)
+
     def test_expired_track_is_unknown(self):
         aggregator = TrackGenderAggregator(min_observations=1, track_timeout_seconds=2)
         aggregator.add_observation(4, {"male": 0.95, "female": 0.05}, now=1)
@@ -79,8 +93,11 @@ class TrackGenderAggregatorTests(unittest.TestCase):
         classifier = VisitorGenderClassifier.__new__(VisitorGenderClassifier)
         classifier.model = FakeModel()
         classifier.class_categories = {0: MALE, 1: FEMALE}
+        classifier.class_count = 2
         classifier.aggregator = TrackGenderAggregator(min_observations=1)
         classifier.sample_interval_frames = 1
+        classifier.image_size = 224
+        classifier.device = None
         classifier._last_sample_frame = {}
         classifier._last_seen = {}
         classifier.track_timeout_seconds = 15.0
@@ -93,8 +110,10 @@ class TrackGenderAggregatorTests(unittest.TestCase):
 
         self.assertEqual(len(classifier.model.calls), 1)
         self.assertEqual(len(classifier.model.calls[0]["source"]), 2)
+        self.assertEqual(classifier.model.calls[0]["imgsz"], 224)
         self.assertEqual(classifier.estimate(11), MALE)
         self.assertEqual(classifier.estimate(12), FEMALE)
+        self.assertEqual(classifier.estimate_details(11)[3], 1)
 
     def test_batch_result_count_mismatch_raises_clear_error(self):
         from computer_vision.visitor_gender import VisitorGenderClassifier
