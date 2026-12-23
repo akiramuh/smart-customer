@@ -76,19 +76,7 @@ class OfflineStoreTests(unittest.TestCase):
         self.assertEqual(state["current_inside"], 2)
         self.assertEqual(pending[0]["document_id"], pending_id)
 
-    def test_gender_counts_are_persisted(self):
-        self.store.save_state(
-            "camera-gender", date_key="2026-12-19", entries=10, exits=3,
-            current_inside=7, max_capacity=40, sensor_online=True,
-            updated_at_ms=9000, male_entries=4, female_entries=5,
-            unknown_entries=1,
-        )
-        state = self.store.load_state("camera-gender")
-        self.assertEqual(state["male_entries"], 4)
-        self.assertEqual(state["female_entries"], 5)
-        self.assertEqual(state["unknown_entries"], 1)
-
-    def test_legacy_database_migrates_old_entries_to_unknown(self):
+    def test_legacy_database_without_extra_columns_is_preserved(self):
         legacy_path = Path(self.temp_dir.name) / "legacy.sqlite3"
         import sqlite3
 
@@ -117,9 +105,6 @@ class OfflineStoreTests(unittest.TestCase):
         try:
             state = migrated.load_state("legacy-camera")
             self.assertEqual(state["entries"], 17)
-            self.assertEqual(state["male_entries"], 0)
-            self.assertEqual(state["female_entries"], 0)
-            self.assertEqual(state["unknown_entries"], 17)
         finally:
             migrated.close()
 
