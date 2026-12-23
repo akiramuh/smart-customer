@@ -622,8 +622,9 @@ class CommandReader:
       maxCapacity     -> store capacity shown on the dashboard
       alertThreshold  -> occupancy at which an FCM crowd alert is sent
       alertsEnabled   -> enable or disable FCM crowd alerts
-      resetStatisticsAt-> epoch milliseconds of the latest full-statistics reset request
-      resetOccupancyAt-> legacy occupancy-only reset request
+      resetStatisticsRequestId -> unique ID of a full-statistics reset request
+      resetStatisticsAckId     -> ID of the latest reset successfully applied
+      resetOccupancyAt         -> legacy occupancy-only reset request
       cameraEnabled   -> whether the webcam should be opened by this process
     """
 
@@ -631,7 +632,10 @@ class CommandReader:
         self.db = db
         self.camera_id = camera_id
         self.command_ref = db.collection("visitor_commands").document(camera_id)
-        self.last_reset_key = 0
+        self.last_statistics_reset_request_id: str | None = None
+        self.pending_statistics_reset_request_id: str | None = None
+        self._next_reset_ack_at = 0.0
+        self._reset_ack_retry_seconds = 1.0
         self.last_occupancy_reset_key = 0
         self.last_read_error: str | None = None
         self._retry_delay = 1.0
@@ -699,11 +703,18 @@ class CommandReader:
             alerts_enabled = requested_alerts
             print("Crowd notifications " + ("enabled." if alerts_enabled else "disabled."))
 
-        reset_key = self._to_int(data.get("resetStatisticsAt"))
-        reset_requested = reset_key is not None and reset_key > self.last_reset_key
+        reset_request_id = data.get("resetStatisticsRequestId")
+        reset_ack_id = data.get("resetStatisticsAckId")
+        reset_requested = (
+            isinstance(reset_request_id, str)
+            and bool(reset_request_id.strip())
+            and reset_request_id != reset_ack_id
+            and reset_request_id != self.last_statistics_reset_request_id
+        )
         if reset_requested:
-            self.last_reset_key = reset_key
-            print("Command applied: reset all visitor statistics")
+            self.last_statistics_reset_request_id = reset_request_id
+            self.pending_statistics_reset_request_id = reset_request_id
+            print("Command received: reset today's entries, exits, and occupancy")
 
         # Keep support for commands sent by older app versions.
         occupancy_reset_key = self._to_int(data.get("resetOccupancyAt"))
@@ -718,6 +729,36 @@ class CommandReader:
         return max_capacity, alert_threshold, (
             reset_requested or occupancy_reset_requested
         ), alerts_enabled
+
+    def acknowledge_statistics_reset(self) -> None:
+        """Acknowledge a reset only after its zeroed state has been persisted."""
+        request_id = self.pending_statistics_reset_request_id
+        if not request_id or time.monotonic() < self._next_reset_ack_at:
+            return
+
+        try:
+            self.command_ref.set(
+                {
+                    "resetStatisticsAckId": request_id,
+                    "resetStatisticsAckAt": int(time.time() * 1000),
+                    "updatedAt": firestore.SERVER_TIMESTAMP,
+                },
+                merge=True,
+                timeout=3,
+            )
+            if self.pending_statistics_reset_request_id == request_id:
+                self.pending_statistics_reset_request_id = None
+            self._reset_ack_retry_seconds = 1.0
+            self._next_reset_ack_at = 0.0
+            print(f"Reset command acknowledged: {request_id}")
+        except Exception as exc:  # noqa: BLE001 - retry without losing the reset.
+            retry_in = self._reset_ack_retry_seconds
+            self._next_reset_ack_at = time.monotonic() + retry_in
+            self._reset_ack_retry_seconds = min(retry_in * 2, 30.0)
+            print(
+                f"Could not acknowledge reset command; retrying in {retry_in:.0f}s: {exc}",
+                file=sys.stderr,
+            )
 
 
 FCM_ALERT_TOPIC = "smart_customer_alerts"
@@ -881,8 +922,6 @@ def main() -> None:
         cached_command = local_store.get_setting(camera_id, "last_commands", {})
         existing_command = cached_command if isinstance(cached_command, dict) else {}
 
-    seeded_reset = CommandReader._to_int(existing_command.get("resetStatisticsAt")) or 0
-    command_reader.last_reset_key = seeded_reset
     command_reader.last_occupancy_reset_key = (
         CommandReader._to_int(existing_command.get("resetOccupancyAt")) or 0
     )
@@ -890,12 +929,25 @@ def main() -> None:
     alerts_enabled = (
         initial_alert_preference if isinstance(initial_alert_preference, bool) else True
     )
-    max_capacity, alert_threshold, _, alerts_enabled = command_reader.apply(
+    max_capacity, alert_threshold, initial_reset_requested, alerts_enabled = command_reader.apply(
         existing_command,
         max_capacity=max_capacity,
         alert_threshold=alert_threshold,
         alerts_enabled=alerts_enabled,
     )
+    if initial_reset_requested:
+        # A reset issued while this service was stopped must still be applied.
+        entries = exits = current_inside = 0
+        publisher.reset_daily_gender_counts()
+        line_counter.clear()
+        publisher.persist_local_state(
+            entries, exits, current_inside, sensor_online=False
+        )
+        print(
+            "Pending reset applied at startup: today's entries=0, exits=0, inside=0."
+        )
+        command_reader.acknowledge_statistics_reset()
+
     initial_camera_command = CommandReader.camera_enabled(existing_command)
     # Start the local camera by default when there is no cached remote OFF command.
     camera_enabled = initial_camera_command if initial_camera_command is not None else True
@@ -1030,7 +1082,7 @@ def main() -> None:
                         alert_pending = current_inside >= alert_threshold
                     count_changed = True
                 if reset_requested:
-                    # Reset every live aggregate and tracker history immediately.
+                    # Reset today's entry/exit totals and all live aggregates.
                     # Historical visitor_activity documents are intentionally kept.
                     line_counter.clear()
                     if gender_classifier:
@@ -1043,9 +1095,10 @@ def main() -> None:
                     publisher.persist_local_state(
                         entries, exits, current_inside, sensor_online=camera_online
                     )
+                    command_reader.acknowledge_statistics_reset()
                     count_changed = True
                     print(
-                        "All visitor statistics reset: entries=0, exits=0, inside=0."
+                        "Today's visitor statistics reset: entries=0, exits=0, inside=0."
                     )
 
                 requested_camera_enabled = CommandReader.camera_enabled(command_data)
