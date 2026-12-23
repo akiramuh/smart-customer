@@ -35,6 +35,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _loading = true;
   bool _alertsEnabled = true;
   bool _updatingAlerts = false;
+  bool _resettingStatistics = false;
   String? _role;
   bool _signingOut = false;
 
@@ -98,6 +99,10 @@ class _SettingsPageState extends State<SettingsPage> {
       !_loading &&
       (_role == 'admin' || _role == 'operator');
 
+  /// Reset statistik bersifat destruktif dan hanya boleh dilakukan Admin.
+  bool get _canResetStatistics =>
+      _service != null && !_loading && _role == 'admin' && !_resettingStatistics;
+
   Future<void> _editCapacity() async {
     final value = await _showNumberDialog(
       title: 'Kapasitas Maksimum',
@@ -148,13 +153,17 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _resetOccupancy() async {
+  Future<void> _resetStatistics() async {
+    if (!_canResetStatistics) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Reset jumlah pengunjung?'),
+        title: const Text('Reset statistik pengunjung?'),
         content: const Text(
-          'Jumlah orang di dalam minimarket akan disetel ulang menjadi 0.',
+          'Total masuk, total keluar, estimasi pengunjung di dalam, dan '
+          'komposisi pengunjung hari ini akan diatur menjadi 0. '
+          'Riwayat grafik dan catatan aktivitas sebelumnya tetap disimpan. '
+          'Pastikan angka estimasi saat ini memang ingin dikosongkan.',
         ),
         actions: [
           TextButton(
@@ -163,24 +172,34 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Reset'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Reset Statistik'),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
 
+    setState(() => _resettingStatistics = true);
     try {
-      await _service!.requestOccupancyReset(CommandService.defaultCameraId);
+      await _service!.requestStatisticsReset(CommandService.defaultCameraId);
       await _recordActivity(
-        action: 'visitor.occupancy.reset',
-        description: 'Permintaan reset jumlah pengunjung dikirim.',
+        action: 'visitor.statistics.reset',
+        description:
+            'Admin mengirim permintaan reset seluruh statistik pengunjung.',
         metadata: {'cameraId': CommandService.defaultCameraId},
       );
       if (!mounted) return;
-      _showSnack('Permintaan reset dikirim ke kamera.');
+      _showSnack(
+        'Permintaan reset statistik dikirim. Data akan diperbarui oleh Computer Vision.',
+      );
     } catch (_) {
-      if (mounted) _showSnack('Gagal mengirim permintaan reset.');
+      if (mounted) _showSnack('Gagal mengirim permintaan reset statistik.');
+    } finally {
+      if (mounted) setState(() => _resettingStatistics = false);
     }
   }
 
@@ -420,14 +439,22 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
             onTap: _canEdit ? _editThreshold : null,
           ),
+          const _SectionHeader('Pemeliharaan Data'),
           ListTile(
-            leading: const Icon(Icons.restart_alt),
-            title: const Text('Reset Jumlah Pengunjung'),
+            leading: const Icon(Icons.restart_alt, color: Colors.red),
+            title: const Text('Reset Statistik Pengunjung'),
             subtitle: const Text(
-              'Setel ulang jumlah orang di dalam ke 0',
+              'Reset total masuk, keluar, estimasi di dalam, dan komposisi pengunjung. Khusus Admin.',
               style: TextStyle(color: _muted),
             ),
-            onTap: _canEdit ? _resetOccupancy : null,
+            trailing: _resettingStatistics
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.chevron_right),
+            onTap: _canResetStatistics ? _resetStatistics : null,
           ),
 
           const _SectionHeader('Informasi'),
