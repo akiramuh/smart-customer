@@ -27,20 +27,16 @@ try:
     from .business_time import business_date_key
     from .camera_source import is_network_stream_source
     from .daily_counters import roll_daily_counters
-    from .gender_counts import normalize_gender_entry_counts
     from .offline_store import OfflineStore
     from .occupancy import estimate_current_occupancy
     from .line_counter import VirtualLineCounter
-    from .visitor_gender import VisitorGenderClassifier
 except ImportError:  # Supports running this file directly from the repository root.
     from business_time import business_date_key
     from camera_source import is_network_stream_source
     from daily_counters import roll_daily_counters
-    from gender_counts import normalize_gender_entry_counts
     from offline_store import OfflineStore
     from occupancy import estimate_current_occupancy
     from line_counter import VirtualLineCounter
-    from visitor_gender import VisitorGenderClassifier
 
 import firebase_admin
 from firebase_admin import credentials, firestore, messaging
@@ -85,35 +81,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--confidence", type=float, default=0.35,
         help="Detection confidence threshold between 0 and 1 (default: 0.35).",
-    )
-    parser.add_argument(
-        "--gender-model", type=str, default=None,
-        help="Optional locally trained Ultralytics classification weights for visual gender-presentation estimates. "
-             "When omitted, every entry is counted as unknown.",
-    )
-    parser.add_argument(
-        "--gender-min-confidence", type=float, default=0.70,
-        help="Minimum mean class probability for a visual category estimate (default: 0.70).",
-    )
-    parser.add_argument(
-        "--gender-min-observations", type=int, default=3,
-        help="Minimum classifier samples per tracked visitor before estimating a category (default: 3).",
-    )
-    parser.add_argument(
-        "--gender-sample-interval", type=int, default=6,
-        help="Run the attribute classifier every N video frames per track (default: 6).",
-    )
-    parser.add_argument(
-        "--gender-min-margin", type=float, default=0.15,
-        help="Minimum gap between mean class probabilities (default: 0.15).",
-    )
-    parser.add_argument(
-        "--gender-image-size", type=int, default=224,
-        help="Classifier inference image size (default: 224).",
-    )
-    parser.add_argument(
-        "--gender-device", default=None,
-        help="Optional classifier device, e.g. cpu or 0 for the first CUDA GPU.",
     )
     parser.add_argument(
         "--line-ratio", type=float, default=None,
@@ -233,10 +200,6 @@ class FirestorePublisher:
         self.max_capacity = max_capacity
         self.snapshot_seconds = snapshot_seconds
         self.local_store = local_store
-        self.gender_classifier_enabled = False
-        self.male_entries = 0
-        self.female_entries = 0
-        self.unknown_entries = 0
         self.state_ref = db.collection("visitor_state").document(camera_id)
         self.activity_collection = db.collection("visitor_activity")
         self.current_activity_ref = self.activity_collection.document(f"current_{camera_id}")
@@ -293,29 +256,11 @@ class FirestorePublisher:
                 print("Restored newer SQLite state; Firestore will be updated.")
             else:
                 remote_entries = max(0, self._to_int(remote_data.get("totalMasuk")))
-                male_entries, female_entries, unknown_entries = normalize_gender_entry_counts(
-                    remote_entries,
-                    male_entries=(
-                        remote_data.get("totalMasukLakiLaki")
-                        if "totalMasukLakiLaki" in remote_data else None
-                    ),
-                    female_entries=(
-                        remote_data.get("totalMasukPerempuan")
-                        if "totalMasukPerempuan" in remote_data else None
-                    ),
-                    unknown_entries=(
-                        remote_data.get("totalMasukUnknown")
-                        if "totalMasukUnknown" in remote_data else None
-                    ),
-                )
                 selected = {
                     "date_key": remote_data.get("dateKey") or today,
                     "entries": remote_entries,
                     "exits": self._to_int(remote_data.get("totalKeluar")),
                     "current_inside": self._to_int(remote_data.get("jumlahDiDalam")),
-                    "male_entries": male_entries,
-                    "female_entries": female_entries,
-                    "unknown_entries": unknown_entries,
                     "max_capacity": self._to_int(remote_data.get("maxCapacity")) or self.max_capacity,
                     "sensor_online": bool(remote_data.get("sensorOnline", False)),
                     "updated_at_ms": remote_updated or int(time.time() * 1000),
@@ -330,9 +275,6 @@ class FirestorePublisher:
                     max_capacity=selected["max_capacity"],
                     sensor_online=selected["sensor_online"],
                     updated_at_ms=selected["updated_at_ms"],
-                    male_entries=selected["male_entries"],
-                    female_entries=selected["female_entries"],
-                    unknown_entries=selected["unknown_entries"],
                     is_synced=True,
                 )
                 print("Restored state from Firestore.")
@@ -347,9 +289,6 @@ class FirestorePublisher:
             "entries": 0,
             "exits": 0,
             "current_inside": 0,
-            "male_entries": 0,
-            "female_entries": 0,
-            "unknown_entries": 0,
             "max_capacity": self.max_capacity,
             "sensor_online": False,
             "updated_at_ms": int(time.time() * 1000),
@@ -367,43 +306,16 @@ class FirestorePublisher:
                     f"stored={stored_current}, entries={entries}, exits={exits}, "
                     f"calculated={current}."
                 )
-            (
-                self.male_entries,
-                self.female_entries,
-                self.unknown_entries,
-            ) = normalize_gender_entry_counts(
-                entries,
-                male_entries=selected.get("male_entries"),
-                female_entries=selected.get("female_entries"),
-                unknown_entries=selected.get("unknown_entries"),
-            )
         else:
             # Daily counters start at zero; occupancy follows the same daily baseline.
             entries, exits, current = 0, 0, 0
-            self.reset_daily_gender_counts()
             self.persist_local_state(entries, exits, current, sensor_online=False)
 
         print(
             f"Restored state: inside={current}, entries_today={entries}, "
-            f"exits_today={exits}, male={self.male_entries}, "
-            f"female={self.female_entries}, unknown={self.unknown_entries}"
+            f"exits_today={exits}"
         )
         return entries, exits, current, today
-
-    def record_gender_entry(self, category: str) -> None:
-        """Increment one aggregate category counter for a confirmed store entry."""
-        if category == "male":
-            self.male_entries += 1
-        elif category == "female":
-            self.female_entries += 1
-        else:
-            self.unknown_entries += 1
-
-    def reset_daily_gender_counts(self) -> None:
-        """Reset daily category totals without changing current occupancy."""
-        self.male_entries = 0
-        self.female_entries = 0
-        self.unknown_entries = 0
 
     def _next_updated_at_ms(self) -> int:
         previous = self.local_store.load_state(self.camera_id)
@@ -426,9 +338,6 @@ class FirestorePublisher:
             entries=entries,
             exits=exits,
             current_inside=current_inside,
-            male_entries=self.male_entries,
-            female_entries=self.female_entries,
-            unknown_entries=self.unknown_entries,
             max_capacity=self.max_capacity,
             sensor_online=sensor_online,
             updated_at_ms=updated_at_ms,
@@ -468,10 +377,6 @@ class FirestorePublisher:
                     "jumlahDiDalam": max(0, int(local_state["current_inside"])),
                     "totalMasuk": max(0, int(local_state["entries"])),
                     "totalKeluar": max(0, int(local_state["exits"])),
-                    "totalMasukLakiLaki": max(0, int(local_state.get("male_entries", 0))),
-                    "totalMasukPerempuan": max(0, int(local_state.get("female_entries", 0))),
-                    "totalMasukUnknown": max(0, int(local_state.get("unknown_entries", 0))),
-                    "genderClassifierEnabled": bool(self.gender_classifier_enabled),
                     "maxCapacity": max(1, int(local_state["max_capacity"])),
                     "sensorOnline": bool(local_state["sensor_online"]),
                     "updatedBy": "yolo-python",
@@ -573,9 +478,6 @@ class FirestorePublisher:
             entries=entries,
             exits=exits,
             current_inside=current_inside,
-            male_entries=self.male_entries,
-            female_entries=self.female_entries,
-            unknown_entries=self.unknown_entries,
             max_capacity=self.max_capacity,
             sensor_online=sensor_online,
             updated_at_ms=now_ms,
@@ -595,10 +497,6 @@ class FirestorePublisher:
                 "jumlahDiDalam": max(0, int(current_inside)),
                 "totalMasuk": max(0, int(entries)),
                 "totalKeluar": max(0, int(exits)),
-                "totalMasukLakiLaki": max(0, int(self.male_entries)),
-                "totalMasukPerempuan": max(0, int(self.female_entries)),
-                "totalMasukUnknown": max(0, int(self.unknown_entries)),
-                "genderClassifierEnabled": bool(self.gender_classifier_enabled),
                 "maxCapacity": max(1, int(self.max_capacity)),
                 "sensorOnline": bool(sensor_online),
                 "updatedBy": "yolo-python",
@@ -868,16 +766,6 @@ def main() -> None:
         raise SystemExit("--line-deadband-px must be zero or greater.")
     if args.crossing_confirm_frames < 1:
         raise SystemExit("--crossing-confirm-frames must be at least 1.")
-    if not 0.0 <= args.gender_min_confidence <= 1.0:
-        raise SystemExit("--gender-min-confidence must be between 0 and 1.")
-    if args.gender_min_observations < 1:
-        raise SystemExit("--gender-min-observations must be at least 1.")
-    if args.gender_sample_interval < 1:
-        raise SystemExit("--gender-sample-interval must be at least 1.")
-    if not 0.0 <= args.gender_min_margin <= 1.0:
-        raise SystemExit("--gender-min-margin must be between 0 and 1.")
-    if args.gender_image_size < 32:
-        raise SystemExit("--gender-image-size must be at least 32.")
     if args.max_capacity < 1:
         raise SystemExit("--max-capacity must be at least 1.")
     if args.alert_threshold < 1:
@@ -954,7 +842,6 @@ def main() -> None:
     if initial_reset_requested:
         # A reset issued while this service was stopped must still be applied.
         entries = exits = current_inside = 0
-        publisher.reset_daily_gender_counts()
         line_counter.clear()
         publisher.persist_local_state(
             entries, exits, current_inside, sensor_online=False
@@ -972,47 +859,6 @@ def main() -> None:
     model_source = str(model_path) if model_path.exists() else (args.model or "yolo26n.pt")
     print(f"Loading YOLO detection model: {model_source}")
     model = YOLO(model_source)
-
-    gender_classifier = None
-    if args.gender_model:
-        gender_model_path = Path(args.gender_model).expanduser()
-        try:
-            if not gender_model_path.is_file():
-                raise FileNotFoundError(
-                    f"Gender classification weights not found: {gender_model_path}"
-                )
-            gender_classifier = VisitorGenderClassifier(
-                str(gender_model_path),
-                min_confidence=args.gender_min_confidence,
-                min_observations=args.gender_min_observations,
-                min_margin=args.gender_min_margin,
-                sample_interval_frames=args.gender_sample_interval,
-                image_size=args.gender_image_size,
-                device=args.gender_device,
-            )
-        except Exception as exc:  # noqa: BLE001 - optional model must not stop counting.
-            print(
-                "Visitor gender classifier could not be initialized; "
-                "continuing with Unknown categories: "
-                f"{exc}",
-                file=sys.stderr,
-            )
-            gender_classifier = None
-
-    publisher.gender_classifier_enabled = gender_classifier is not None
-    print(
-        "Visitor category classifier: "
-        + ("enabled (visual estimate)" if gender_classifier else "disabled; all entries go to Unknown")
-    )
-    if gender_classifier is not None:
-        print(
-            "Classifier settings: "
-            f"min_confidence={args.gender_min_confidence:.2f}, "
-            f"min_margin={args.gender_min_margin:.2f}, "
-            f"min_observations={args.gender_min_observations}, "
-            f"sample_interval={args.gender_sample_interval} frames, "
-            f"image_size={args.gender_image_size}, device={args.gender_device or 'auto'}"
-        )
 
     # Keep this process alive while the camera is disabled. It must continue
     # polling Firestore so the mobile app can turn the camera on again.
@@ -1066,9 +912,6 @@ def main() -> None:
                 # Entry/exit totals and occupancy share one daily baseline.
                 current_inside = estimate_current_occupancy(entries, exits)
                 line_counter.clear()
-                if gender_classifier:
-                    gender_classifier.clear()
-                publisher.reset_daily_gender_counts()
                 publisher.persist_local_state(
                     entries, exits, current_inside, sensor_online=camera_online
                 )
@@ -1113,12 +956,9 @@ def main() -> None:
                     # Reset today's entry/exit totals and all live aggregates.
                     # Historical visitor_activity documents are intentionally kept.
                     line_counter.clear()
-                    if gender_classifier:
-                        gender_classifier.clear()
                     entries = 0
                     exits = 0
                     current_inside = 0
-                    publisher.reset_daily_gender_counts()
                     alert_pending = False
                     publisher.persist_local_state(
                         entries, exits, current_inside, sensor_online=camera_online
@@ -1151,8 +991,6 @@ def main() -> None:
                     camera = None
                     print("Camera released by remote command.")
                 line_counter.clear()
-                if gender_classifier:
-                    gender_classifier.clear()
                 alert_pending = False
 
                 if camera_online or count_changed or now - last_publish >= args.publish_seconds:
@@ -1190,8 +1028,6 @@ def main() -> None:
                     camera = candidate
                     camera_online = True
                     line_counter.clear()
-                    if gender_classifier:
-                        gender_classifier.clear()
                     print("Camera opened; Computer Vision is active.")
                     try:
                         publisher.publish(
@@ -1240,8 +1076,6 @@ def main() -> None:
                 camera = None
                 camera_online = False
                 line_counter.clear()
-                if gender_classifier:
-                    gender_classifier.clear()
                 alert_pending = False
                 try:
                     publisher.publish(
@@ -1277,37 +1111,12 @@ def main() -> None:
                     for coords, track_id in zip(xyxy, track_ids)
                 ]
 
-                # Batch all due crops into one classifier call per frame. If the
-                # optional model fails, counting remains active and categories
-                # safely fall back to Unknown for the rest of this process.
-                if gender_classifier is not None and tracked_people:
-                    try:
-                        gender_classifier.observe_many(
-                            frame,
-                            [(track_id, box) for track_id, box in tracked_people],
-                            frame_index=frame_index,
-                        )
-                    except Exception as exc:  # noqa: BLE001 - classification is optional.
-                        print(
-                            "Visitor classifier failed; disabling it and continuing "
-                            f"with Unknown categories: {exc}",
-                            file=sys.stderr,
-                        )
-                        gender_classifier.clear()
-                        gender_classifier = None
-                        publisher.gender_classifier_enabled = False
-
                 for track_id, (x1, y1, x2, y2) in tracked_people:
                     center_x = (x1 + x2) // 2
                     # For an oblique exterior camera, the lower-center of the
                     # person box better approximates the person's floor position.
                     anchor_x = center_x
                     anchor_y = max(0, min(height - 1, y2))
-
-                    visitor_category = (
-                        gender_classifier.estimate(track_id)
-                        if gender_classifier else "unknown"
-                    )
 
                     crossing_direction = line_counter.update(
                         track_id,
@@ -1320,13 +1129,9 @@ def main() -> None:
                         previous_inside = current_inside
                         entries += 1
                         current_inside = estimate_current_occupancy(entries, exits)
-                        publisher.record_gender_entry(visitor_category)
                         count_changed = True
                         print(
-                            f"ENTRY +1 | category={visitor_category} | "
-                            f"entries={entries}, exits={exits}, inside={current_inside} | "
-                            f"male={publisher.male_entries}, female={publisher.female_entries}, "
-                            f"unknown={publisher.unknown_entries}"
+                            f"ENTRY +1 | entries={entries}, exits={exits}, inside={current_inside}"
                         )
                         publisher.persist_local_state(
                             entries, exits, current_inside, sensor_online=True
