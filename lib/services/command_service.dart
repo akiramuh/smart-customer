@@ -62,8 +62,10 @@ class CommandService {
 
   /// Meminta proses Computer Vision mereset seluruh penghitung pengunjung.
   Future<void> requestStatisticsReset(String cameraId) async {
+    final requestedAt = DateTime.now();
     await _doc(cameraId).set({
-      'resetStatisticsAt': DateTime.now().millisecondsSinceEpoch,
+      'resetStatisticsAt': requestedAt.millisecondsSinceEpoch,
+      'resetStatisticsRequestId': requestedAt.microsecondsSinceEpoch.toString(),
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
