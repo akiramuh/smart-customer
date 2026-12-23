@@ -60,10 +60,6 @@ class RealtimeService {
         currentVisitors: readInt('jumlahDiDalam'),
         totalEntry: readInt('totalMasuk'),
         totalExit: readInt('totalKeluar'),
-        maleEntryCount: readInt('totalMasukLakiLaki'),
-        femaleEntryCount: readInt('totalMasukPerempuan'),
-        unknownGenderCount: readInt('totalMasukUnknown'),
-        genderClassifierEnabled: data['genderClassifierEnabled'] == true,
         maxCapacity: readInt('maxCapacity') > 0
             ? readInt('maxCapacity')
             : 40,
