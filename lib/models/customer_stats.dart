@@ -4,10 +4,6 @@ class CustomerStats {
   final int currentVisitors;
   final int totalEntry;
   final int totalExit;
-  final int maleEntryCount;
-  final int femaleEntryCount;
-  final int unknownGenderCount;
-  final bool genderClassifierEnabled;
   final int maxCapacity;
   final bool sensorOnline;
 
@@ -24,10 +20,6 @@ class CustomerStats {
     required this.currentVisitors,
     required this.totalEntry,
     required this.totalExit,
-    this.maleEntryCount = 0,
-    this.femaleEntryCount = 0,
-    this.unknownGenderCount = 0,
-    this.genderClassifierEnabled = false,
     this.maxCapacity = 40,
     this.sensorOnline = true,
     this.lastUpdated,
@@ -81,10 +73,6 @@ class CustomerStats {
     int? currentVisitors,
     int? totalEntry,
     int? totalExit,
-    int? maleEntryCount,
-    int? femaleEntryCount,
-    int? unknownGenderCount,
-    bool? genderClassifierEnabled,
     int? maxCapacity,
     bool? sensorOnline,
     DateTime? lastUpdated,
@@ -94,11 +82,6 @@ class CustomerStats {
       currentVisitors: currentVisitors ?? this.currentVisitors,
       totalEntry: totalEntry ?? this.totalEntry,
       totalExit: totalExit ?? this.totalExit,
-      maleEntryCount: maleEntryCount ?? this.maleEntryCount,
-      femaleEntryCount: femaleEntryCount ?? this.femaleEntryCount,
-      unknownGenderCount: unknownGenderCount ?? this.unknownGenderCount,
-      genderClassifierEnabled:
-          genderClassifierEnabled ?? this.genderClassifierEnabled,
       maxCapacity: maxCapacity ?? this.maxCapacity,
       sensorOnline: sensorOnline ?? this.sensorOnline,
       lastUpdated: lastUpdated ?? this.lastUpdated,
