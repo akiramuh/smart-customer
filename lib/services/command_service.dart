@@ -60,6 +60,15 @@ class CommandService {
     }, SetOptions(merge: true));
   }
 
+  /// Meminta proses Computer Vision mereset seluruh penghitung pengunjung.
+  Future<void> requestStatisticsReset(String cameraId) async {
+    await _doc(cameraId).set({
+      'resetStatisticsAt': DateTime.now().millisecondsSinceEpoch,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  /// Kompatibilitas untuk pemanggil lama yang hanya mereset okupansi.
   Future<void> requestOccupancyReset(String cameraId) async {
     await _doc(cameraId).set({
       'resetOccupancyAt': DateTime.now().millisecondsSinceEpoch,
