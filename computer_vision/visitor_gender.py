@@ -184,6 +184,7 @@ class VisitorGenderClassifier:
         if (
             self.class_count != 2
             or len(self.class_categories) != 2
+            or set(self.class_categories) != set(range(self.class_count))
             or set(self.class_categories.values()) != {MALE, FEMALE}
         ):
             raise ValueError(
